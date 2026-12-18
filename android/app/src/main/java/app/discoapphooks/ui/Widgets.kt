@@ -405,11 +405,28 @@ fun ItemActions(
     // pencil = rename (as for messages); the JSON editor is in the ⋯ menu
     val rename = if (onEdit == null && jsonPath != null && renameDefault != null) ({ dialogs(EditorDialog.RenameElement(jsonPath, renameDefault)) }) else null
     val edit = onEdit ?: rename ?: jsonPath?.let { p -> { dialogs(EditorDialog.ElementJson(p, jsonTitle)) } }
-    if (edit != null) HeaderAction(Icons.Outlined.Edit, if (rename != null) "Renommer" else editLabel, edit)
-    if (onDuplicate != null) HeaderAction(Icons.Outlined.ContentCopy, "Dupliquer", onDuplicate, enabled = canDuplicate)
-    HeaderAction(Icons.Outlined.Delete, "Supprimer", onDelete)
+    // deep inside other boxes the header is narrow: only ⋯ stays, so the title
+    // remains readable ("Texte court" instead of "Tex…"); its menu has the rest
+    val compact = LocalBoxLevel.current >= 3
+    if (!compact) {
+        if (edit != null) HeaderAction(Icons.Outlined.Edit, if (rename != null) "Renommer" else editLabel, edit)
+        if (onDuplicate != null) HeaderAction(Icons.Outlined.ContentCopy, "Dupliquer", onDuplicate, enabled = canDuplicate)
+        HeaderAction(Icons.Outlined.Delete, "Supprimer", onDelete)
+    }
     HeaderAction(Icons.Rounded.MoreHoriz, "Plus d'actions", { menu = true })
     DMenu(menu, { menu = false }) {
+        if (compact) {
+            if (edit != null) {
+                DMenuItem(if (rename != null) "Renommer" else editLabel, Icons.Outlined.Edit, { menu = false; edit() })
+                MenuDivider()
+            }
+            if (onDuplicate != null) {
+                DMenuItem("Dupliquer", Icons.Outlined.ContentCopy, { menu = false; onDuplicate() }, enabled = canDuplicate)
+                MenuDivider()
+            }
+            DMenuItem("Supprimer", Icons.Outlined.Delete, { menu = false; onDelete() })
+            MenuDivider()
+        }
         DMenuItem("Monter", Icons.Rounded.ArrowUpward, { menu = false; onMove(index, index - 1) }, enabled = index > 0)
         MenuDivider()
         DMenuItem("Descendre", Icons.Rounded.ArrowDownward, { menu = false; onMove(index, index + 1) }, enabled = index < count - 1)
@@ -856,6 +873,8 @@ fun DField(
     navPath: String? = null,
     /** Multi-line field with a grip in its bottom-right corner to make it taller (vertical only). */
     resizable: Boolean = false,
+    /** Lines shown before the field scrolls inside itself (long pasted links…); grows freely by default. */
+    maxLines: Int? = null,
 ) {
     val dc = Dc.c
     // height chosen with the resize grip (dp, 0 = natural), kept per field
@@ -943,7 +962,7 @@ fun DField(
             minLines = minLines,
             // grows with its text (no inner scrolling: the page scrolls, and what is
             // drawn behind the text — code blocks, quotes — stays aligned)
-            maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+            maxLines = if (singleLine) 1 else maxLines ?: Int.MAX_VALUE,
             keyboardOptions = KeyboardOptions(
                 keyboardType = keyboardType,
                 imeAction = if (onDone != null) androidx.compose.ui.text.input.ImeAction.Done else androidx.compose.ui.text.input.ImeAction.Default,

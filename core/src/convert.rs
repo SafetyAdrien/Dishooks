@@ -179,6 +179,7 @@ pub fn build_payload(message: &Value, application_owned: bool, fallback_thread: 
     }
     let mut components = get_arr(data, "components").to_vec();
     components.iter_mut().for_each(strip_private);
+    components.iter_mut().for_each(crate::util::sanitize_buttons);
     if editing || !components.is_empty() {
         body.insert("components".into(), Value::Array(components.clone()));
     }

@@ -92,6 +92,7 @@ pub fn base64_decode_any(s: &str) -> Option<String> {
 /// own files (tokens).
 pub fn normalize_external(mut doc: Value) -> Result<Value> {
     strip_private(&mut doc);
+    crate::util::sanitize_buttons(&mut doc);
     normalize(doc)
 }
 
@@ -240,6 +241,25 @@ pub fn message_count(doc: &Value) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discohook_link_buttons_lose_their_custom_id() {
+        let raw = json!({"messages":[{"data":{"components":[{"type":1,"components":[
+            {"type":2,"style":5,"label":"Site","url":"https://x.y","custom_id":"p_1"},
+            {"type":2,"style":6,"sku_id":"123456789012345678","label":"no","custom_id":"p_2"},
+            {"type":2,"style":1,"label":"Go","custom_id":"p_3","url":"https://x.y"}
+        ]}]}}]});
+        let doc = normalize_external(raw).unwrap();
+        let row = &doc["messages"][0]["data"]["components"][0]["components"];
+        assert!(row[0].get("custom_id").is_none() && row[0]["url"] == "https://x.y");
+        assert!(row[1].get("custom_id").is_none() && row[1].get("label").is_none() && row[1]["sku_id"] == "123456789012345678");
+        assert!(row[2].get("url").is_none() && row[2]["custom_id"] == "p_3");
+        // documents already in the editor are cleaned when sent
+        let msg = json!({"data":{"components":[{"type":1,"components":[
+            {"type":2,"style":5,"label":"Site","url":"https://x.y","custom_id":"p_1"}]}]}});
+        let p = crate::convert::build_payload(&msg, false, None);
+        assert!(p.body["components"][0]["components"][0].get("custom_id").is_none());
+    }
 
     #[test]
     #[ignore = "network: creates a 5-minute link on discohook.app"]

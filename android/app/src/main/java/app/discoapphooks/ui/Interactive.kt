@@ -303,11 +303,20 @@ private fun ModalItemEditor(vm: AppViewModel, ip: String, i: Int, item: JsonObje
             FieldLabel("Options · ${options.size}/25")
             options.forEachIndexed { oi, o ->
                 key(o.key) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PathField(vm, "$cp/options/$oi/label", o.str("label"), null, Modifier.weight(1f), placeholder = "Libellé", maxLength = 100)
-                        Spacer(Modifier.width(6.dp))
-                        PathField(vm, "$cp/options/$oi/value", o.str("value"), null, Modifier.weight(1f), placeholder = "Valeur", maxLength = 100)
-                        IconAction(Icons.Rounded.Close, "Retirer l'option", { vm.remove("$cp/options/$oi") }, size = 36.dp, enabled = options.size > 1)
+                    // one option per block, its fields full width (side by side they were unreadable)
+                    val op = "$cp/options/$oi"
+                    Column(
+                        Modifier.fillMaxWidth().clip(ComponentShape).border(1.dp, Dc.c.border, ComponentShape).padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Option ${oi + 1}", color = Dc.c.headerSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            IconAction(Icons.Rounded.Close, "Retirer l'option", { vm.remove(op) }, size = 32.dp, enabled = options.size > 1)
+                        }
+                        PathField(vm, "$op/label", o.str("label"), "Libellé", maxLength = 100)
+                        PathField(vm, "$op/value", o.str("value"), "Valeur", maxLength = 100)
+                        PathField(vm, "$op/description", o.str("description"), "Description", maxLength = 100, placeholder = "Facultatif")
+                        DSwitch("Sélectionnée par défaut", o.bool("default") == true, { vm.setBool("$op/default", it) })
                     }
                 }
             }

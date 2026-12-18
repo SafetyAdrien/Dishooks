@@ -99,6 +99,30 @@ pub fn strip_private(v: &mut Value) {
     }
 }
 
+/// Drops the fields a button of its style may not carry, everywhere in `v`
+/// (rows, section accessories, containers…). Discohook keeps a `custom_id`
+/// on link buttons as an internal id; Discord refuses the whole message.
+pub fn sanitize_buttons(v: &mut Value) {
+    match v {
+        Value::Object(map) => {
+            if map.get("type").and_then(Value::as_u64) == Some(component_type::BUTTON) {
+                let drop: &[&str] = match map.get("style").and_then(Value::as_u64) {
+                    Some(button_style::LINK) => &["custom_id", "sku_id"],
+                    Some(button_style::PREMIUM) => &["custom_id", "url", "label", "emoji", "_modal"],
+                    Some(1..=4) => &["url", "sku_id"],
+                    _ => &[],
+                };
+                for k in drop {
+                    map.shift_remove(*k);
+                }
+            }
+            map.values_mut().for_each(sanitize_buttons);
+        }
+        Value::Array(items) => items.iter_mut().for_each(sanitize_buttons),
+        _ => {}
+    }
+}
+
 /// Array names whose object elements receive a stable `_key` so the UI can
 /// keep per-item state (collapsed, text cursor) across reorders.
 const KEYED_ARRAYS: &[&str] = &["messages", "embeds", "fields", "components", "options", "items", "_files", "answers"];

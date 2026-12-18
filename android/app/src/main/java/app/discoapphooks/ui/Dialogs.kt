@@ -135,11 +135,12 @@ fun ImportDialog(vm: AppViewModel, initial: String, onDismiss: () -> Unit) {
         }
     }) {
         Hint("Colle un lien de partage Discohook (?data=… ou lien court ?share=…) ou du JSON (message, webhook payload ou backup).")
+        // a long ?data= link must not push the error and the buttons off screen
+        ErrorBox(error)
         DField(
-            text, { text = it; error = null }, "Lien ou JSON", singleLine = false, minLines = 5, monospace = true,
+            text, { text = it; error = null }, "Lien ou JSON", singleLine = false, minLines = 5, maxLines = 8, monospace = true,
             trailing = { PasteButton { text = it } },
         )
-        ErrorBox(error)
         if (!short) DButton("Ajouter à la suite des messages", {
             error = vm.tryEdit { appendText(text) }
             if (error == null) onDismiss()

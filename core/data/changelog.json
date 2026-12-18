@@ -1,6 +1,23 @@
 {
   "versions": [
     {
+      "version": "beta-0.16.1",
+      "date": "2026-12-18",
+      "title": "Rangées de boutons et formulaires",
+      "authors": ["SafetyAdrien"],
+      "changes": [
+        { "kind": "fix", "text": "Messages importés de discohook.app : les boutons lien ne bloquent plus l'envoi. Discohook leur ajoute un identifiant interne que Discord refuse ; il est retiré à l'import et à l'envoi." },
+        { "kind": "fix", "text": "L'éditeur ne se fige plus après avoir quitté l'app avec le bouton retour puis l'avoir rouverte (les boutons ne répondaient plus, l'aperçu des formulaires ne s'ouvrait pas)." },
+        { "kind": "feature", "text": "Bouton Premium : nouveau type de bouton, avec son seul champ SKU, comme Discord l'exige." },
+        { "kind": "change", "text": "Un bouton ou un menu créé sur Discohook est signalé : ses actions ne marchent qu'avec le bot Discohook." },
+        { "kind": "fix", "text": "Formulaires : chaque option de menu a ses champs en pleine largeur, avec description et sélection par défaut, et une option sans libellé, sans valeur ou en double est signalée." },
+        { "kind": "visual", "text": "Les titres des boîtes très imbriquées restent lisibles : Renommer, Dupliquer et Supprimer passent dans le menu ⋯." },
+        { "kind": "fix", "text": "Résumé des rangées : un bouton sans libellé s'affiche par son emoji (ou « Premium ») au lieu de « menu »." },
+        { "kind": "fix", "text": "Importer : avec un long lien, le champ ne pousse plus l'erreur ni les boutons hors de l'écran." },
+        { "kind": "fix", "text": "Le nom d'un emoji choisi n'est plus coupé net, et les chemins des erreurs sont tous en français." }
+      ]
+    },
+    {
       "version": "beta-0.16",
       "date": "2026-12-09",
       "title": "Expériences",

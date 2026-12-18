@@ -47,6 +47,13 @@ private fun typeInfo(t: Int?): Pair<String, ImageVector> = when (t) {
     else -> "Composant $t" to Icons.Rounded.Widgets
 }
 
+/** What a button / menu shows: its label, else its emoji, "Premium", or a menu's placeholder. */
+private fun componentName(c: JsonObject): String? =
+    c.str("label")?.takeIf(String::isNotBlank)
+        ?: c.child("emoji")?.let { e -> if (e.str("id") != null) ":${e.str("name") ?: "emoji"}:" else e.str("name") }
+        ?: (if (c.int("type") == CT.BUTTON && c.int("style") == BS.PREMIUM) "Premium" else null)
+        ?: c.str("placeholder")?.takeIf(String::isNotBlank)
+
 private fun summary(c: JsonObject): String? = when (c.int("type")) {
     CT.TEXT_DISPLAY -> c.str("content")?.lineSequence()?.firstOrNull()
     CT.SECTION, CT.SECTION_V2 -> c.arr("components").firstOrNull()?.str("content")?.lineSequence()?.firstOrNull()
@@ -55,7 +62,7 @@ private fun summary(c: JsonObject): String? = when (c.int("type")) {
     CT.CONTAINER -> "${c.arr("components").size} élément(s)"
     CT.MEDIA_GALLERY -> "${c.arr("items").size} média(s)"
     CT.FILE -> c.child("file")?.str("url")?.removePrefix("attachment://")
-    CT.ACTION_ROW -> c.arr("components").joinToString { it.str("label") ?: it.str("placeholder") ?: "menu" }
+    CT.ACTION_ROW -> c.arr("components").joinToString { componentName(it) ?: if (CT.isSelect(it.int("type"))) "menu" else "bouton" }
     CT.SEPARATOR -> if (c.bool("divider") == false) "Espace" else "Ligne"
     else -> null
 }
@@ -454,9 +461,9 @@ fun ActionRowEditor(
                 val cp = "$p/components/$ci"
                 if (child.int("type") == CT.BUTTON) {
                     DBox(
-                        child.key, child.named(child.str("label") ?: child.child("emoji")?.str("name") ?: "Bouton ${ci + 1}"),
+                        child.key, child.named(componentName(child) ?: "Bouton ${ci + 1}"),
                         subtitle = styleName(child.int("style")), issuePath = cp,
-                        actions = { ItemActions(ci, children.size, { a, b -> vm.move("$p/components", a, b) }, { vm.remove(cp) }, { vm.duplicate(cp) }, children.size < max, jsonPath = cp, jsonTitle = "JSON du bouton", renameDefault = child.str("label") ?: "Bouton ${ci + 1}") },
+                        actions = { ItemActions(ci, children.size, { a, b -> vm.move("$p/components", a, b) }, { vm.remove(cp) }, { vm.duplicate(cp) }, children.size < max, jsonPath = cp, jsonTitle = "JSON du bouton", renameDefault = componentName(child) ?: "Bouton ${ci + 1}") },
                     ) { ButtonFields(vm, cp, child) }
                 } else {
                     SelectFields(vm, cp, child)
@@ -479,10 +486,11 @@ private fun styleName(style: Int?) = when (style) {
 
 private fun withStyle(b: JsonObject, style: Int): JsonObject {
     var o = b.with("style" to jnum(style))
-    o = if (style == BS.LINK) {
-        o.without("custom_id", "sku_id").let { if (it.has("url")) it else it.with("url" to jstr("")) }
-    } else {
-        o.without("url", "sku_id").let { if (it.has("custom_id")) it else it.with("custom_id" to jstr("dah_" + System.nanoTime().toString(36))) }
+    o = when (style) {
+        BS.LINK -> o.without("custom_id", "sku_id", "_modal").let { if (it.has("url")) it else it.with("url" to jstr("")) }
+        // a premium button shows its SKU (name, price): no label, emoji, id or URL
+        BS.PREMIUM -> o.without("custom_id", "url", "label", "emoji", "_modal").let { if (it.has("sku_id")) it else it.with("sku_id" to jstr("")) }
+        else -> o.without("url", "sku_id").let { if (it.has("custom_id")) it else it.with("custom_id" to jstr("dah_" + System.nanoTime().toString(36))) }
     }
     return o
 }
@@ -493,6 +501,12 @@ fun ButtonFields(vm: AppViewModel, p: String, b: JsonObject) {
     val style = b.int("style") ?: BS.SECONDARY
     FieldLabel("Type de bouton")
     ButtonStylePicker(style) { vm.setObject(p, withStyle(b, it)) }
+    if (style == BS.PREMIUM) {
+        PathField(vm, "$p/sku_id", b.str("sku_id"), "SKU", keyboardType = KeyboardType.Number, placeholder = "123456789012345678")
+        Hint("Bouton d'achat : Discord y affiche le produit (nom, prix) de ce SKU de ton application. Pas de libellé ni d'emoji ; il nécessite un webhook créé par ton bot.", color = dc.warning)
+        DSwitch("Désactivé", b.bool("disabled") == true, { vm.setBool("$p/disabled", it) })
+        return
+    }
     PathField(vm, "$p/label", b.str("label"), "Libellé", maxLength = vm.limits.buttonLabel.toInt())
     EmojiField(vm, "$p/emoji", b.child("emoji"))
     if (style == BS.LINK) {
@@ -536,10 +550,12 @@ fun EmojiField(vm: AppViewModel, path: String, emoji: JsonObject?) {
                     Text(
                         emoji.str("id")?.let { ":${emoji.str("name") ?: "emoji"}:" } ?: "Emoji standard",
                         color = dc.header, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                     Text(
                         if (emoji.str("id") != null) "Emoji du serveur · touche-le pour le changer" else "Touche-le pour le changer",
-                        color = dc.muted, fontSize = 12.sp, maxLines = 1,
+                        color = dc.muted, fontSize = 12.sp, maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
                 IconAction(Icons.Rounded.AddReaction, "Changer d'emoji", { picking = true }, size = 36.dp)
@@ -655,11 +671,11 @@ private fun NumberField(vm: AppViewModel, path: String, value: Long?, label: Str
 @Composable
 fun ButtonStylePicker(selected: Int, onSelect: (Int) -> Unit) {
     val dc = Dc.c
-    val styles = listOf(BS.PRIMARY to "Primaire", BS.SECONDARY to "Secondaire", BS.SUCCESS to "Succès", BS.DANGER to "Danger", BS.LINK to "Lien")
+    val styles = listOf(BS.PRIMARY to "Primaire", BS.SECONDARY to "Secondaire", BS.SUCCESS to "Succès", BS.DANGER to "Danger", BS.LINK to "Lien", BS.PREMIUM to "Premium")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((style, label) in styles) {
             val sel = style == selected
-            val bg = when (style) { BS.PRIMARY -> dc.brand; BS.SUCCESS -> dc.btnSuccess; BS.DANGER -> dc.btnDanger; else -> dc.btnSecondary }
+            val bg = when (style) { BS.PRIMARY, BS.PREMIUM -> dc.brand; BS.SUCCESS -> dc.btnSuccess; BS.DANGER -> dc.btnDanger; else -> dc.btnSecondary }
             val fg = if (style == BS.SECONDARY || style == BS.LINK) dc.header else Color.White
             // Selection ring around the button, outside its own 8 px shape
             Box(
@@ -674,6 +690,7 @@ fun ButtonStylePicker(selected: Int, onSelect: (Int) -> Unit) {
                     if (sel) { Icon(Icons.Rounded.Check, null, tint = fg, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
                     Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     if (style == BS.LINK) { Spacer(Modifier.width(6.dp)); Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = fg, modifier = Modifier.size(14.dp)) }
+                    if (style == BS.PREMIUM) { Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.Diamond, null, tint = fg, modifier = Modifier.size(14.dp)) }
                 }
             }
         }

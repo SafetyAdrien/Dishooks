@@ -292,8 +292,26 @@ fn validate_modal(cx: &mut Ctx, p: &str, m: &Value) {
                         }
                     }
                 } else if get_u64(&inner, "type") == Some(ct::STRING_SELECT) {
-                    if get_arr(&inner, "options").is_empty() {
-                        cx.err(format!("{ip}/component/options"), "Ajoute au moins une option");
+                    let options = get_arr(&inner, "options");
+                    if options.is_empty() || options.len() > L::SELECT_OPTIONS {
+                        cx.err(format!("{ip}/component/options"), format!("Un menu contient de 1 à {} options", L::SELECT_OPTIONS));
+                    }
+                    let mut seen = std::collections::HashSet::new();
+                    for (oi, o) in options.iter().enumerate() {
+                        let op = format!("{ip}/component/options/{oi}");
+                        let label = get_str(o, "label").unwrap_or("");
+                        let value = get_str(o, "value").unwrap_or("");
+                        if label.trim().is_empty() {
+                            cx.err(format!("{op}/label"), "Libellé requis");
+                        }
+                        if value.is_empty() {
+                            cx.err(format!("{op}/value"), "Valeur requise");
+                        } else if !seen.insert(value) {
+                            cx.err(format!("{op}/value"), "Valeur en double");
+                        }
+                        cx.max_len(format!("{op}/label"), Some(label), L::OPTION_TEXT, "Libellé");
+                        cx.max_len(format!("{op}/value"), Some(value), L::OPTION_TEXT, "Valeur");
+                        cx.max_len(format!("{op}/description"), get_str(o, "description"), L::OPTION_TEXT, "Description");
                     }
                 }
             }
@@ -581,8 +599,10 @@ fn validate_button(cx: &mut Ctx, p: &str, b: &Value) {
             }
         }
         bs::PREMIUM => {
-            if get_str(b, "sku_id").is_none() {
-                cx.err(format!("{p}/sku_id"), "Un bouton premium nécessite un SKU");
+            match get_str(b, "sku_id") {
+                Some(s) if crate::util::is_snowflake(s) => {}
+                Some(s) if !s.is_empty() => cx.err(format!("{p}/sku_id"), "SKU invalide (identifiant numérique)"),
+                _ => cx.err(format!("{p}/sku_id"), "Un bouton premium nécessite un SKU"),
             }
             interactive_warning(cx, p);
         }
@@ -601,6 +621,13 @@ fn custom_id(cx: &mut Ctx, p: &str, c: &Value) {
     match get_str(c, "custom_id") {
         Some(id) if !id.is_empty() => {
             cx.max_len(format!("{p}/custom_id"), Some(id), L::CUSTOM_ID, "Custom ID");
+            // Discohook's flows (`p_<id>`): only Discohook's bot runs their actions
+            if id.strip_prefix("p_").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
+                cx.warn(
+                    format!("{p}/custom_id"),
+                    "Composant créé sur Discohook : ses actions (rôles, messages…) ne marchent qu'avec le bot Discohook",
+                );
+            }
         }
         _ => cx.err(format!("{p}/custom_id"), "Custom ID requis"),
     }
@@ -774,6 +801,25 @@ mod tests {
         ] {
             assert!(paths.contains(&p), "{p} missing in {paths:?}");
         }
+    }
+
+    #[test]
+    fn premium_discohook_flows_and_modal_options() {
+        let doc = json!({"messages":[{"data":{"content":"x","components":[{"type":1,"components":[
+            {"type":2,"style":6,"sku_id":"abc"},
+            {"type":2,"style":1,"label":"Go","custom_id":"p_123456"},
+            {"type":2,"style":2,"label":"M","custom_id":"m","_modal":{"title":"T","custom_id":"t","components":[
+                {"type":18,"label":"L","component":{"type":3,"custom_id":"s","options":[
+                    {"label":"","value":"a"},{"label":"B","value":"a"}]}}]}}
+        ]}]}}]});
+        let i = issues(doc);
+        let has = |path: &str, sev: Severity| i.iter().any(|x| x.path == path && x.severity == sev);
+        let b = "/messages/0/data/components/0/components";
+        assert!(has(&format!("{b}/0/sku_id"), Severity::Error), "{i:?}");
+        assert!(has(&format!("{b}/1/custom_id"), Severity::Warning));
+        let o = format!("{b}/2/_modal/components/0/component/options");
+        assert!(has(&format!("{o}/0/label"), Severity::Error));
+        assert!(has(&format!("{o}/1/value"), Severity::Error));
     }
 
     #[test]

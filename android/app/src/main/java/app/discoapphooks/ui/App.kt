@@ -60,6 +60,26 @@ private enum class Tab(val label: String, val icon: ImageVector, val selectedIco
 @Composable
 fun DiscoAppRoot(vm: AppViewModel, onThemeApplied: (dark: Boolean, barColor: Int) -> Unit) {
     val palette = vm.palette(isSystemInDarkTheme())
+    // Text fields only take focus after a real touch (UserInput). That guard
+    // is process-wide: reset it when this screen goes away (leaving with Back
+    // keeps the process), and drop the focus when the app leaves the screen,
+    // or Android 12 hands the old field its focus back on return, with the
+    // editor no longer answering taps.
+    val rootFocus = LocalFocusManager.current
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                runCatching { rootFocus.clearFocus(force = true) }
+                UserInput.started = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            UserInput.started = false
+        }
+    }
     DiscordTheme(palette, vm.settings.fontScale, vm.settings.saturation) {
         val dc = Dc.c
         LaunchedEffect(palette, vm.settings.saturation) {
