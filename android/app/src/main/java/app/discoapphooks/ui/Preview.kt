@@ -469,12 +469,20 @@ private fun Spoilerable(spoiler: Boolean, modifier: Modifier = Modifier, content
     }
 }
 
+/**
+ * Grey placeholder while the picture loads (or fails), then nothing: like
+ * Discord, a transparent image shows the message behind it, not a box.
+ */
+private fun Modifier.loadingBackground(state: AsyncImagePainter.State, color: Color): Modifier =
+    if (state is AsyncImagePainter.State.Success) this else this.background(color)
+
 @Composable
 private fun Tile(item: MosaicItem, modifier: Modifier) {
     val open = LocalOpenImage.current
-    Spoilerable(item.spoiler, modifier.clip(RoundedCornerShape(4.dp)).background(Dc.c.bgTertiary)) { extra ->
-        AsyncImage(
-            item.model, item.description, contentScale = ContentScale.Crop,
+    val painter = rememberAsyncImagePainter(item.model)
+    Spoilerable(item.spoiler, modifier.clip(RoundedCornerShape(4.dp)).loadingBackground(painter.state, Dc.c.bgTertiary)) { extra ->
+        androidx.compose.foundation.Image(
+            painter, item.description, contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize().then(extra).clickable { open(item.model) },
         )
     }
@@ -496,7 +504,7 @@ fun NaturalImage(model: Any?, modifier: Modifier = Modifier, maxHeight: Int = 35
             .heightIn(max = maxHeight.dp)
             .aspectRatio(ratio.coerceIn(0.3f, 4f), matchHeightConstraintsFirst = false)
             .clip(Shapes.sm)
-            .background(Dc.c.bgTertiary),
+            .loadingBackground(state, Dc.c.bgTertiary),
     ) { extra ->
         androidx.compose.foundation.Image(
             painter, description, contentScale = ContentScale.Fit,
@@ -614,9 +622,10 @@ fun EmbedPreview(e: JsonObject, resolver: MediaResolver, extraImages: List<Strin
             }
             if (thumb != null) {
                 Spacer(Modifier.width(16.dp))
+                // whole picture, at most 80 × 80 (Discord neither crops nor fills it)
                 AsyncImage(
-                    resolver.model(thumb), null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.padding(top = 8.dp).size(80.dp).clip(RoundedCornerShape(4.dp)),
+                    resolver.model(thumb), null, contentScale = ContentScale.Fit,
+                    modifier = Modifier.padding(top = 8.dp).sizeIn(maxWidth = 80.dp, maxHeight = 80.dp).clip(RoundedCornerShape(4.dp)),
                 )
             }
         }
@@ -751,6 +760,24 @@ private fun SelectPreview(s: JsonObject, scale: Float) {
         CT.CHANNEL_SELECT -> "Sélectionne un salon"
         else -> "Fais un choix"
     }
+    // a text menu opens on its options, like Discord (choosing only changes this preview)
+    val options = if (s.int("type") == CT.STRING_SELECT) s.arr("options") else emptyList()
+    var open by remember { mutableStateOf(false) }
+    var picked by remember(s) { mutableStateOf<Set<String>?>(null) }
+    val multi = (s.long("max_values") ?: 1) > 1
+    val shown = picked?.let { p -> options.filter { it.str("value") in p }.joinToString { it.str("label").orEmpty() } } ?: default
+    DMenu(open, { open = false }, title = s.str("placeholder") ?: "Fais un choix") {
+        options.forEachIndexed { i, o ->
+            if (i > 0) MenuDivider()
+            val v = o.str("value").orEmpty()
+            val on = (picked ?: options.filter { it.bool("default") == true }.mapNotNull { it.str("value") }.toSet()).contains(v)
+            DMenuItem(o.str("label").orEmpty(), if (on) Icons.Rounded.Check else null, {
+                val cur = picked ?: options.filter { it.bool("default") == true }.mapNotNull { it.str("value") }.toSet()
+                picked = if (multi) (if (v in cur) cur - v else cur + v) else setOf(v)
+                if (!multi) open = false
+            })
+        }
+    }
     Row(
         Modifier
             .widthIn(max = 400.dp)
@@ -759,11 +786,12 @@ private fun SelectPreview(s: JsonObject, scale: Float) {
             .clip(ComponentShape)
             .background(dc.bgTertiary)
             .border(1.dp, dc.border, ComponentShape)
+            .clickable(enabled = options.isNotEmpty() && s.bool("disabled") != true) { open = true }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            default.ifEmpty { placeholder }, color = if (default.isEmpty()) dc.muted else dc.text,
+            shown.ifEmpty { placeholder }, color = if (shown.isEmpty()) dc.muted else dc.text,
             fontSize = (15 * scale).sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Icon(Icons.Rounded.ExpandMore, null, tint = dc.interactive)

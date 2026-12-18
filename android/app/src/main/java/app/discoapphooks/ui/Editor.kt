@@ -332,6 +332,7 @@ fun describePath(path: String): String {
             // a collapsible's groups hold components; a gallery's items, media
             "items" -> { out += (if (parts.getOrNull(i + 2) in setOf("label", "description", "expanded", "components")) "Groupe" else "Média") + " ${(next ?: 0) + 1}"; i++ }
             "options" -> { out += "Option ${(next ?: 0) + 1}"; i++ }
+            "default_values" -> { out += if (next != null) "Valeur par défaut ${next + 1}" else "Valeurs par défaut"; if (next != null) i++ }
             "data" -> {}
             else -> out += when (p) {
                 "content" -> "Contenu"; "title" -> "Titre"; "description" -> "Description"; "url" -> "URL"
@@ -341,7 +342,8 @@ fun describePath(path: String): String {
                 "reference" -> "Lien du message"; "custom_id" -> "Custom ID"; "image" -> "Image"
                 "thumbnail" -> "Miniature"; "size" -> "Taille"; "color" -> "Couleur"; "min_values" -> "Minimum"; "max_values" -> "Maximum"
                 "min_length" -> "Longueur min."; "max_length" -> "Longueur max."; "sku_id" -> "SKU"; "placeholder" -> "Texte indicatif"
-                "component" -> "Champ"; "timestamp" -> "Horodatage"
+                "component" -> "Champ"; "channel_types" -> "Types de salons"
+                "file_types" -> "Types de fichiers"; "required" -> "Obligatoire"; "type" -> "Type"; "id" -> "Identifiant"; "timestamp" -> "Horodatage"
                 "_thread" -> "Nouveau fil"; "thread_id" -> "ID du fil"; "applied_tags" -> "Tags"
                 "poll" -> "Sondage"; "question" -> "Question"; "answers" -> "Réponses"; "_modal" -> "Modal"
                 "_files" -> "Fichiers"; "embeds" -> "Embeds"; "fields" -> "Champs"; "components" -> "Composants"

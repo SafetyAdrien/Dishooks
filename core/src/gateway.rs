@@ -376,6 +376,35 @@ fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
+/// What a modal input answered, readable: text, the chosen options, the
+/// names of the chosen users / roles / channels / files, "Oui" / "Non".
+fn submitted_value(input: &Value, resolved: &Value) -> String {
+    match input.get("value") {
+        Some(Value::String(s)) => return s.clone(),
+        Some(Value::Bool(b)) => return if *b { "Oui".into() } else { "Non".into() },
+        Some(Value::Null) => return "—".into(),
+        _ => {}
+    }
+    let name_of = |id: &str| -> String {
+        let r = |kind: &str| resolved.get(kind).and_then(|m| m.get(id));
+        if let Some(u) = r("users") {
+            return format!("@{}", get_str(u, "global_name").or(get_str(u, "username")).unwrap_or(id));
+        }
+        if let Some(role) = r("roles") {
+            return format!("@{}", get_str(role, "name").unwrap_or(id));
+        }
+        if let Some(c) = r("channels") {
+            return format!("#{}", get_str(c, "name").unwrap_or(id));
+        }
+        if let Some(a) = r("attachments") {
+            return get_str(a, "url").or(get_str(a, "filename")).unwrap_or(id).to_string();
+        }
+        id.to_string()
+    };
+    let values: Vec<String> = get_arr(input, "values").iter().filter_map(Value::as_str).map(name_of).collect();
+    if values.is_empty() { "—".into() } else { values.join(", ") }
+}
+
 fn answer(shared: &Shared, source: &dyn ModalSource, d: &Value) {
     let data = &d["data"];
     match get_u64(d, "type") {
@@ -411,11 +440,7 @@ fn answer(shared: &Shared, source: &dyn ModalSource, d: &Value) {
                 };
                 for input in inputs {
                     let id = get_str(input, "custom_id").unwrap_or("");
-                    let value = match get_str(input, "value") {
-                        Some(v) => v.to_string(),
-                        None => get_arr(input, "values").iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "),
-                    };
-                    fields.push(SubmittedField { label: label_of(id), value });
+                    fields.push(SubmittedField { label: label_of(id), value: submitted_value(input, &data["resolved"]) });
                 }
             }
             let user = d.get("member").and_then(|m| m.get("user")).or(d.get("user")).cloned().unwrap_or(Value::Null);
@@ -440,6 +465,17 @@ fn answer(shared: &Shared, source: &dyn ModalSource, d: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modal_answers_are_readable() {
+        let resolved = json!({"users":{"1":{"username":"bob","global_name":"Bob"}},"channels":{"2":{"name":"général"}}});
+        assert_eq!(submitted_value(&json!({"value":"texte"}), &resolved), "texte");
+        assert_eq!(submitted_value(&json!({"value":true}), &resolved), "Oui");
+        assert_eq!(submitted_value(&json!({"value":null}), &resolved), "—");
+        assert_eq!(submitted_value(&json!({"values":["1","2"]}), &resolved), "@Bob, #général");
+        assert_eq!(submitted_value(&json!({"values":["a","b"]}), &resolved), "a, b");
+        assert_eq!(submitted_value(&json!({"values":[]}), &resolved), "—");
+    }
 
     /// Network: TLS + WebSocket handshake, then Discord's HELLO (no token sent).
     #[test]

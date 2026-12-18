@@ -616,7 +616,7 @@ private fun SelectFields(vm: AppViewModel, p: String, s: JsonObject) {
     val type = s.int("type")
     Segmented(selectKinds, type, shape = ComponentShape, onSelect = { t ->
         if (t != type) {
-            var o = s.with("type" to jnum(t)).without("default_values")
+            var o = s.with("type" to jnum(t)).without("default_values", "channel_types")
             o = if (t == CT.STRING_SELECT) {
                 if (o.arr("options").isEmpty()) o.with("options" to JsonArray(listOf(JsonObject(mapOf("label" to jstr("Option 1"), "value" to jstr("option_1")))))) else o
             } else o.without("options")
@@ -630,6 +630,10 @@ private fun SelectFields(vm: AppViewModel, p: String, s: JsonObject) {
         NumberField(vm, "$p/max_values", s.long("max_values"), "Max", Modifier.weight(1f))
     }
     DSwitch("Désactivé", s.bool("disabled") == true, { vm.setBool("$p/disabled", it) })
+    if (type != CT.STRING_SELECT) {
+        DefaultValuesEditor(vm, p, s, type)
+        if (type == CT.CHANNEL_SELECT) ChannelTypesPicker(vm, p, s)
+    }
     if (type == CT.STRING_SELECT) {
         val options = s.arr("options")
         val max = vm.limits.selectOptions.toInt()

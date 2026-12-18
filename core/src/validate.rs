@@ -254,6 +254,168 @@ fn validate_poll(cx: &mut Ctx, p: &str, poll: &Value) {
     }
 }
 
+/// Options of a menu / radio / checkbox group: label and value required and
+/// unique values; returns how many are pre-selected.
+fn validate_options(cx: &mut Ctx, p: &str, options: &[Value], emoji_ok: bool) -> usize {
+    let mut seen = std::collections::HashSet::new();
+    let mut defaults = 0;
+    for (oi, o) in options.iter().enumerate() {
+        let op = format!("{p}/{oi}");
+        let label = get_str(o, "label").unwrap_or("");
+        let value = get_str(o, "value").unwrap_or("");
+        if label.trim().is_empty() {
+            cx.err(format!("{op}/label"), "Libellé requis");
+        }
+        if value.is_empty() {
+            cx.err(format!("{op}/value"), "Valeur requise");
+        } else if !seen.insert(value) {
+            cx.err(format!("{op}/value"), "Valeur en double");
+        }
+        cx.max_len(format!("{op}/label"), Some(label), L::OPTION_TEXT, "Libellé");
+        cx.max_len(format!("{op}/value"), Some(value), L::OPTION_TEXT, "Valeur");
+        cx.max_len(format!("{op}/description"), get_str(o, "description"), L::OPTION_TEXT, "Description");
+        if !emoji_ok && o.get("emoji").is_some() {
+            cx.err(format!("{op}/emoji"), "Pas d'emoji ici");
+        }
+        if o.get("default").and_then(Value::as_bool) == Some(true) {
+            defaults += 1;
+        }
+    }
+    defaults
+}
+
+/// min/max of a multiple choice (`lo..=hi`), and "required needs a minimum ≥ 1".
+fn validate_min_max(cx: &mut Ctx, p: &str, c: &Value, hi: u64, max_default: u64, in_modal: bool) -> (u64, u64) {
+    let min = get_u64(c, "min_values");
+    let max = get_u64(c, "max_values").unwrap_or(max_default);
+    let lo = min.unwrap_or(1);
+    if min.is_some_and(|m| m > hi) || max == 0 || max > hi || lo > max {
+        cx.err(format!("{p}/min_values"), format!("Minimum / maximum : de 0 à {hi}, minimum ≤ maximum"));
+    }
+    if in_modal && min == Some(0) && c.get("required").and_then(Value::as_bool) != Some(false) {
+        cx.err(format!("{p}/min_values"), "Un champ obligatoire demande au moins 1 choix (ou rends-le facultatif)");
+    }
+    (lo, max)
+}
+
+/// The input inside a modal Label (type 18).
+fn validate_modal_input(cx: &mut Ctx, p: &str, c: &Value) {
+    let t = get_u64(c, "type");
+    custom_id(cx, p, c);
+    cx.max_len(format!("{p}/placeholder"), get_str(c, "placeholder"), L::SELECT_PLACEHOLDER, "Texte indicatif");
+    match t {
+        Some(4) => {
+            let (min, max) = (get_u64(c, "min_length"), get_u64(c, "max_length"));
+            if max.map(|m| m == 0 || m > L::TEXT_INPUT_MAX).unwrap_or(false) || min.map(|m| m > L::TEXT_INPUT_MAX).unwrap_or(false) {
+                cx.err(format!("{p}/max_length"), "Longueur : de 0 à 4000 caractères");
+            }
+            if let (Some(a), Some(b)) = (min, max) {
+                if a > b {
+                    cx.err(format!("{p}/min_length"), "Le minimum dépasse le maximum");
+                }
+            }
+        }
+        Some(ct::STRING_SELECT) => {
+            let options = get_arr(c, "options");
+            if options.is_empty() || options.len() > L::SELECT_OPTIONS {
+                cx.err(format!("{p}/options"), format!("Un menu contient de 1 à {} options", L::SELECT_OPTIONS));
+            }
+            validate_options(cx, &format!("{p}/options"), options, true);
+            let (_, max) = validate_min_max(cx, p, c, 25, 1, true);
+            if max as usize > options.len().max(1) {
+                cx.err(format!("{p}/max_values"), "Le maximum dépasse le nombre d'options");
+            }
+            if c.get("disabled").is_some() {
+                cx.err(format!("{p}/disabled"), "Un menu de modal ne peut pas être désactivé");
+            }
+        }
+        Some(t) if ct::is_select(t) => {
+            validate_min_max(cx, p, c, 25, 1, true);
+            validate_default_values(cx, p, c, t);
+            if c.get("disabled").is_some() {
+                cx.err(format!("{p}/disabled"), "Un menu de modal ne peut pas être désactivé");
+            }
+        }
+        Some(ct::FILE_UPLOAD) => {
+            validate_min_max(cx, p, c, 10, 1, true);
+            let types = get_arr(c, "file_types");
+            if types.len() > 10 {
+                cx.err(format!("{p}/file_types"), "10 types de fichiers au maximum");
+            }
+            for ft in types {
+                let ok = get_str_value(ft).is_some_and(|s| matches!(s, "image" | "video" | "audio") || (s.starts_with('.') && s.len() > 1));
+                if !ok {
+                    cx.err(format!("{p}/file_types"), "Types : image, video, audio ou une extension (.pdf…)");
+                    break;
+                }
+            }
+        }
+        Some(ct::RADIO_GROUP) => {
+            let options = get_arr(c, "options");
+            if options.len() < 2 || options.len() > 10 {
+                cx.err(format!("{p}/options"), "Un choix unique propose de 2 à 10 options");
+            }
+            if validate_options(cx, &format!("{p}/options"), options, false) > 1 {
+                cx.err(format!("{p}/options"), "Une seule option peut être choisie par défaut");
+            }
+        }
+        Some(ct::CHECKBOX_GROUP) => {
+            let options = get_arr(c, "options");
+            if options.is_empty() || options.len() > 10 {
+                cx.err(format!("{p}/options"), "Des cases à cocher : de 1 à 10 options");
+            }
+            validate_options(cx, &format!("{p}/options"), options, false);
+            let (_, max) = validate_min_max(cx, p, c, 10, options.len().max(1) as u64, true);
+            if max as usize > options.len().max(1) {
+                cx.err(format!("{p}/max_values"), "Le maximum dépasse le nombre d'options");
+            }
+        }
+        Some(ct::CHECKBOX) => {
+            if c.get("required").is_some() {
+                cx.err(format!("{p}/required"), "Une case à cocher seule ne peut pas être obligatoire");
+            }
+        }
+        _ => cx.err(p, "Champ de modal inconnu"),
+    }
+}
+
+fn get_str_value(v: &Value) -> Option<&str> {
+    v.as_str()
+}
+
+/// Pre-selected users / roles / channels of a select: snowflakes of the
+/// select's kind, as many as min / max allow. Channel types are numbers.
+fn validate_default_values(cx: &mut Ctx, p: &str, c: &Value, t: u64) {
+    let allowed: &[&str] = match t {
+        ct::USER_SELECT => &["user"],
+        ct::ROLE_SELECT => &["role"],
+        ct::MENTIONABLE_SELECT => &["user", "role"],
+        ct::CHANNEL_SELECT => &["channel"],
+        _ => &[],
+    };
+    let defaults = get_arr(c, "default_values");
+    for (i, d) in defaults.iter().enumerate() {
+        let dp = format!("{p}/default_values/{i}");
+        if !get_str(d, "id").is_some_and(crate::util::is_snowflake) {
+            cx.err(format!("{dp}/id"), "Identifiant invalide (nombre à 17–20 chiffres)");
+        }
+        if !get_str(d, "type").is_some_and(|k| allowed.contains(&k)) {
+            cx.err(format!("{dp}/type"), "Type de valeur par défaut incompatible avec ce menu");
+        }
+    }
+    let max = get_u64(c, "max_values").unwrap_or(1) as usize;
+    if defaults.len() > max {
+        cx.err(format!("{p}/default_values"), "Plus de valeurs par défaut que le maximum de choix");
+    }
+    if t == ct::CHANNEL_SELECT {
+        if let Some(types) = c.get("channel_types") {
+            if !types.as_array().is_some_and(|a| a.iter().all(|x| x.as_u64().is_some())) {
+                cx.err(format!("{p}/channel_types"), "Types de salons invalides");
+            }
+        }
+    }
+}
+
 /// Modal shown by a bot when the button is clicked (`_modal`, editor-only).
 fn validate_modal(cx: &mut Ctx, p: &str, m: &Value) {
     let title = get_str(m, "title").unwrap_or("");
@@ -265,6 +427,7 @@ fn validate_modal(cx: &mut Ctx, p: &str, m: &Value) {
     if items.is_empty() || items.len() > L::MODAL_COMPONENTS {
         cx.err(format!("{p}/components"), format!("Un modal contient de 1 à {} éléments", L::MODAL_COMPONENTS));
     }
+    let mut ids = std::collections::HashSet::new();
     for (i, it) in items.iter().enumerate() {
         let ip = format!("{p}/components/{i}");
         match get_u64(it, "type") {
@@ -273,7 +436,7 @@ fn validate_modal(cx: &mut Ctx, p: &str, m: &Value) {
                     cx.err(format!("{ip}/content"), "Texte vide");
                 }
             }
-            Some(18) => {
+            Some(ct::LABEL) => {
                 let label = get_str(it, "label").unwrap_or("");
                 if label.trim().is_empty() {
                     cx.err(format!("{ip}/label"), "Libellé requis");
@@ -281,37 +444,10 @@ fn validate_modal(cx: &mut Ctx, p: &str, m: &Value) {
                 cx.max_len(format!("{ip}/label"), Some(label), L::MODAL_LABEL, "Libellé");
                 cx.max_len(format!("{ip}/description"), get_str(it, "description"), L::MODAL_DESCRIPTION, "Description");
                 let inner = it.get("component").cloned().unwrap_or(Value::Null);
-                if get_u64(&inner, "type") == Some(4) {
-                    let (min, max) = (get_u64(&inner, "min_length"), get_u64(&inner, "max_length"));
-                    if max.map(|m| m == 0 || m > L::TEXT_INPUT_MAX).unwrap_or(false) || min.map(|m| m > L::TEXT_INPUT_MAX).unwrap_or(false) {
-                        cx.err(format!("{ip}/component/max_length"), "Longueur : de 0 à 4000 caractères");
-                    }
-                    if let (Some(a), Some(b)) = (min, max) {
-                        if a > b {
-                            cx.err(format!("{ip}/component/min_length"), "Le minimum dépasse le maximum");
-                        }
-                    }
-                } else if get_u64(&inner, "type") == Some(ct::STRING_SELECT) {
-                    let options = get_arr(&inner, "options");
-                    if options.is_empty() || options.len() > L::SELECT_OPTIONS {
-                        cx.err(format!("{ip}/component/options"), format!("Un menu contient de 1 à {} options", L::SELECT_OPTIONS));
-                    }
-                    let mut seen = std::collections::HashSet::new();
-                    for (oi, o) in options.iter().enumerate() {
-                        let op = format!("{ip}/component/options/{oi}");
-                        let label = get_str(o, "label").unwrap_or("");
-                        let value = get_str(o, "value").unwrap_or("");
-                        if label.trim().is_empty() {
-                            cx.err(format!("{op}/label"), "Libellé requis");
-                        }
-                        if value.is_empty() {
-                            cx.err(format!("{op}/value"), "Valeur requise");
-                        } else if !seen.insert(value) {
-                            cx.err(format!("{op}/value"), "Valeur en double");
-                        }
-                        cx.max_len(format!("{op}/label"), Some(label), L::OPTION_TEXT, "Libellé");
-                        cx.max_len(format!("{op}/value"), Some(value), L::OPTION_TEXT, "Valeur");
-                        cx.max_len(format!("{op}/description"), get_str(o, "description"), L::OPTION_TEXT, "Description");
+                validate_modal_input(cx, &format!("{ip}/component"), &inner);
+                if let Some(id) = get_str(&inner, "custom_id").filter(|s| !s.is_empty()) {
+                    if !ids.insert(id.to_string()) {
+                        cx.err(format!("{ip}/component/custom_id"), "Custom ID déjà utilisé dans ce modal");
                     }
                 }
             }
@@ -650,6 +786,9 @@ fn validate_select(cx: &mut Ctx, p: &str, s: &Value, t: u64) {
     if min > 25 || max == 0 || max > 25 || min > max {
         cx.err(format!("{p}/min_values"), "Valeurs min/max invalides (0–25, min ≤ max)");
     }
+    if t != ct::STRING_SELECT {
+        validate_default_values(cx, p, s, t);
+    }
     if t == ct::STRING_SELECT {
         let options = get_arr(s, "options");
         if options.is_empty() || options.len() > L::SELECT_OPTIONS {
@@ -820,6 +959,35 @@ mod tests {
         let o = format!("{b}/2/_modal/components/0/component/options");
         assert!(has(&format!("{o}/0/label"), Severity::Error));
         assert!(has(&format!("{o}/1/value"), Severity::Error));
+    }
+
+    #[test]
+    fn modal_inputs_and_default_values() {
+        let label = |c: Value| json!({"type":18,"label":"L","component":c});
+        let modal = json!({"title":"T","custom_id":"m","components":[
+            label(json!({"type":5,"custom_id":"u","default_values":[{"id":"123456789012345678","type":"role"}]})),
+            label(json!({"type":19,"custom_id":"f","file_types":["image",".pdf","exe"]})),
+            label(json!({"type":21,"custom_id":"r","options":[{"label":"A","value":"a","default":true}]})),
+            label(json!({"type":22,"custom_id":"c","min_values":0,"options":[{"label":"A","value":"a"}]})),
+            label(json!({"type":23,"custom_id":"c","required":true}))
+        ]});
+        let doc = json!({"messages":[{"data":{"content":"x","components":[{"type":1,"components":[
+            {"type":2,"style":1,"label":"Go","custom_id":"go","_modal":modal}]},
+            {"type":1,"components":[{"type":8,"custom_id":"ch","channel_types":[0,5],
+                "default_values":[{"id":"123456789012345678","type":"channel"}]}]}]}}]});
+        let errs: Vec<_> = issues(doc).into_iter().filter(|i| i.severity == Severity::Error).map(|i| i.path).collect();
+        let m = "/messages/0/data/components/0/components/0/_modal/components";
+        for p in [
+            format!("{m}/0/component/default_values/0/type"), // a role in a user select
+            format!("{m}/1/component/file_types"),             // "exe" without its dot
+            format!("{m}/2/component/options"),                // a radio needs 2 options
+            format!("{m}/3/component/min_values"),             // required with a 0 minimum
+            format!("{m}/4/component/required"),               // a lone checkbox can't be required
+            format!("{m}/4/component/custom_id"),              // same custom_id twice
+        ] {
+            assert!(errs.contains(&p), "{p} missing in {errs:?}");
+        }
+        assert!(!errs.iter().any(|p| p.starts_with("/messages/0/data/components/1")), "{errs:?}");
     }
 
     #[test]

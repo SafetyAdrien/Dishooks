@@ -1,6 +1,20 @@
 {
   "versions": [
     {
+      "version": "beta-0.16.2",
+      "date": "2026-12-18",
+      "title": "Formulaires complets et images transparentes",
+      "authors": ["SafetyAdrien"],
+      "changes": [
+        { "kind": "feature", "text": "Formulaires : nouveaux éléments, comme sur Discord. Menus d'utilisateurs, de rôles, mentionnables et de salons, envoi de fichiers (nombre et types acceptés), choix unique, cases à cocher et case à cocher seule. Ils s'ajoutent depuis « Ajouter un élément » et s'affichent dans le rendu." },
+        { "kind": "feature", "text": "Menus Utilisateurs, Rôles, Mentionnables et Salons : valeurs présélectionnées (choisies par nom avec ton bot, ou par identifiant), et types de salons proposés pour les menus de salons." },
+        { "kind": "feature", "text": "Les réponses reçues par ton bot sont lisibles pour tous les éléments : noms des membres, rôles et salons choisis, fichiers envoyés, « Oui » ou « Non » pour une case." },
+        { "kind": "visual", "text": "Aperçu : les images à fond transparent s'affichent sans fond gris derrière elles, et la miniature d'un embed n'est plus rognée." },
+        { "kind": "visual", "text": "Aperçu : un menu déroulant s'ouvre sur ses options quand on le touche." },
+        { "kind": "fix", "text": "Validation des formulaires : identifiants en double, options, minimum et maximum de choix, types de fichiers, valeurs par défaut incompatibles avec le menu." }
+      ]
+    },
+    {
       "version": "beta-0.16.1",
       "date": "2026-12-18",
       "title": "Rangées de boutons et formulaires",

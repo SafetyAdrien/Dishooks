@@ -87,6 +87,13 @@ object CT {
     const val FILE = 13
     const val SEPARATOR = 14
     const val CONTAINER = 17
+    /** Modal-only inputs (inside a Label, type 18). */
+    const val TEXT_INPUT = 4
+    const val LABEL = 18
+    const val FILE_UPLOAD = 19
+    const val RADIO_GROUP = 21
+    const val CHECKBOX_GROUP = 22
+    const val CHECKBOX = 23
     /** Foldable groups of components (Bot UI Kit). */
     const val COLLAPSIBLE = 24
     /** Section with an image in front of the text and/or an accessory after it (Bot UI Kit). */

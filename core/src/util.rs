@@ -24,6 +24,12 @@ pub mod component_type {
     pub const FILE: u64 = 13;
     pub const SEPARATOR: u64 = 14;
     pub const CONTAINER: u64 = 17;
+    /// Modal-only (inside a Label, type 18)
+    pub const LABEL: u64 = 18;
+    pub const FILE_UPLOAD: u64 = 19;
+    pub const RADIO_GROUP: u64 = 21;
+    pub const CHECKBOX_GROUP: u64 = 22;
+    pub const CHECKBOX: u64 = 23;
     /// Foldable list of labelled groups of components (Bot UI Kit, 2026).
     pub const COLLAPSIBLE: u64 = 24;
     /// Section with a leading and/or trailing accessory (Bot UI Kit, 2026).

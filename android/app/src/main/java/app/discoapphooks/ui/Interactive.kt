@@ -247,13 +247,15 @@ fun ModalSection(vm: AppViewModel, p: String, b: JsonObject) {
             ModalItemEditor(vm, "$mp/components/$i", i, item, items.size, handle, dragging)
         }
         if (items.size < 5) {
-            AddRow {
-                for ((label, icon, kind) in listOf(
-                    Triple("Texte court", Icons.AutoMirrored.Rounded.ShortText, "modal_short"),
-                    Triple("Paragraphe", Icons.AutoMirrored.Rounded.Notes, "modal_paragraph"),
-                    Triple("Menu", Icons.Rounded.ArrowDropDownCircle, "modal_select"),
-                    Triple("Texte", Icons.Rounded.TextFields, "modal_text"),
-                )) DButton(label, { vm.insertTemplate("$mp/components", kind) }, icon = icon, kind = BtnKind.SECONDARY, small = true)
+            var adding by remember { mutableStateOf(false) }
+            Box {
+                DButton("Ajouter un élément", { adding = true }, icon = Icons.Rounded.Add, kind = BtnKind.SECONDARY, small = true)
+                DMenu(adding, { adding = false }, title = "Ajouter au modal") {
+                    MODAL_ELEMENTS.forEachIndexed { k, (label, icon, kind) ->
+                        if (k > 0) MenuDivider()
+                        DMenuItem(label, icon, { adding = false; vm.insertTemplate("$mp/components", kind) })
+                    }
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -272,16 +274,47 @@ fun ModalSection(vm: AppViewModel, p: String, b: JsonObject) {
     }
 }
 
+/** What a modal can hold, in the "Ajouter un élément" menu. */
+private val MODAL_ELEMENTS = listOf(
+    Triple("Texte court", Icons.AutoMirrored.Rounded.ShortText, "modal_short"),
+    Triple("Paragraphe", Icons.AutoMirrored.Rounded.Notes, "modal_paragraph"),
+    Triple("Menu déroulant", Icons.Rounded.ArrowDropDownCircle, "modal_select"),
+    Triple("Menu d'utilisateurs", Icons.Rounded.Person, "modal_user_select"),
+    Triple("Menu de rôles", Icons.Rounded.Shield, "modal_role_select"),
+    Triple("Menu mentionnable", Icons.Rounded.AlternateEmail, "modal_mentionable_select"),
+    Triple("Menu de salons", Icons.Rounded.Tag, "modal_channel_select"),
+    Triple("Envoi de fichiers", Icons.Rounded.UploadFile, "modal_file"),
+    Triple("Choix unique", Icons.Rounded.RadioButtonChecked, "modal_radio"),
+    Triple("Cases à cocher", Icons.Rounded.Checklist, "modal_checkbox_group"),
+    Triple("Case à cocher", Icons.Rounded.CheckBox, "modal_checkbox"),
+    Triple("Texte", Icons.Rounded.TextFields, "modal_text"),
+)
+
+/** Name of a modal element, from what its Label holds. */
+private fun modalKind(item: JsonObject): String {
+    val inner = item.child("component")
+    return when {
+        item.int("type") == CT.TEXT_DISPLAY -> "Texte"
+        else -> when (inner?.int("type")) {
+            CT.STRING_SELECT -> "Menu déroulant"
+            CT.USER_SELECT -> "Menu d'utilisateurs"
+            CT.ROLE_SELECT -> "Menu de rôles"
+            CT.MENTIONABLE_SELECT -> "Menu mentionnable"
+            CT.CHANNEL_SELECT -> "Menu de salons"
+            CT.FILE_UPLOAD -> "Envoi de fichiers"
+            CT.RADIO_GROUP -> "Choix unique"
+            CT.CHECKBOX_GROUP -> "Cases à cocher"
+            CT.CHECKBOX -> "Case à cocher"
+            else -> if (inner?.int("style") == 2) "Paragraphe" else "Texte court"
+        }
+    }
+}
+
 @Composable
 private fun ModalItemEditor(vm: AppViewModel, ip: String, i: Int, item: JsonObject, count: Int, handle: Modifier, dragging: Boolean) {
     val type = item.int("type")
     val inner = item.child("component")
-    val kind = when {
-        type == CT.TEXT_DISPLAY -> "Texte"
-        inner?.int("type") == CT.STRING_SELECT -> "Menu déroulant"
-        inner?.int("style") == 2 -> "Paragraphe"
-        else -> "Texte court"
-    }
+    val kind = modalKind(item)
     DBox(
         item.key, item.named(kind), subtitle = item.str("label") ?: item.str("content"), issuePath = ip,
         dragHandle = handle, dragging = dragging,
@@ -293,44 +326,54 @@ private fun ModalItemEditor(vm: AppViewModel, ip: String, i: Int, item: JsonObje
             PathField(vm, "$ip/content", item.str("content"), "Texte", singleLine = false, minLines = 2, maxLength = 4000, markdown = MdLevel.FULL)
             return@DBox
         }
+        val innerType = inner?.int("type")
         PathField(vm, "$ip/label", item.str("label"), "Libellé", maxLength = 45)
         PathField(vm, "$ip/description", item.str("description"), "Description", maxLength = 100, placeholder = "Sous le libellé (facultatif)")
         val cp = "$ip/component"
         PathField(vm, "$cp/custom_id", inner?.str("custom_id"), "Custom ID", maxLength = 100)
-        if (inner?.int("type") == CT.STRING_SELECT) {
-            PathField(vm, "$cp/placeholder", inner.str("placeholder"), "Texte indicatif", maxLength = 150)
-            val options = inner.arr("options")
-            FieldLabel("Options · ${options.size}/25")
-            options.forEachIndexed { oi, o ->
-                key(o.key) {
-                    // one option per block, its fields full width (side by side they were unreadable)
-                    val op = "$cp/options/$oi"
-                    Column(
-                        Modifier.fillMaxWidth().clip(ComponentShape).border(1.dp, Dc.c.border, ComponentShape).padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Option ${oi + 1}", color = Dc.c.headerSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            IconAction(Icons.Rounded.Close, "Retirer l'option", { vm.remove(op) }, size = 32.dp, enabled = options.size > 1)
-                        }
-                        PathField(vm, "$op/label", o.str("label"), "Libellé", maxLength = 100)
-                        PathField(vm, "$op/value", o.str("value"), "Valeur", maxLength = 100)
-                        PathField(vm, "$op/description", o.str("description"), "Description", maxLength = 100, placeholder = "Facultatif")
-                        DSwitch("Sélectionnée par défaut", o.bool("default") == true, { vm.setBool("$op/default", it) })
-                    }
+        @Composable fun minMax(hint: String) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumberField(vm, "$cp/min_values", inner?.long("min_values"), "Choix min.", Modifier.weight(1f))
+                NumberField(vm, "$cp/max_values", inner?.long("max_values"), "Choix max.", Modifier.weight(1f))
+            }
+            Hint(hint)
+        }
+        when (innerType) {
+            CT.STRING_SELECT -> {
+                PathField(vm, "$cp/placeholder", inner.str("placeholder"), "Texte indicatif", maxLength = 150)
+                ChoiceOptionsEditor(vm, "$cp/options", inner.arr("options"), 25, emoji = true)
+                minMax("Vide : un seul choix.")
+            }
+            CT.USER_SELECT, CT.ROLE_SELECT, CT.MENTIONABLE_SELECT, CT.CHANNEL_SELECT -> {
+                PathField(vm, "$cp/placeholder", inner.str("placeholder"), "Texte indicatif", maxLength = 150)
+                minMax("Vide : un seul choix (jusqu'à 25).")
+                DefaultValuesEditor(vm, cp, inner, innerType)
+                if (innerType == CT.CHANNEL_SELECT) ChannelTypesPicker(vm, cp, inner)
+            }
+            CT.FILE_UPLOAD -> {
+                minMax("Nombre de fichiers : vide = 1, jusqu'à 10.")
+                FileTypesPicker(vm, cp, inner)
+            }
+            CT.RADIO_GROUP -> ChoiceOptionsEditor(vm, "$cp/options", inner.arr("options"), 10, emoji = false, single = true, min = 2)
+            CT.CHECKBOX_GROUP -> {
+                ChoiceOptionsEditor(vm, "$cp/options", inner.arr("options"), 10, emoji = false)
+                minMax("Vide : au moins 1, au plus toutes les cases.")
+            }
+            CT.CHECKBOX -> {
+                DSwitch("Cochée par défaut", inner.bool("default") == true, { vm.setBool("$cp/default", it) })
+                Hint("Une case seule ne peut pas être obligatoire : pour l'imposer, utilise « Cases à cocher » avec une seule option.")
+            }
+            else -> {
+                Segmented(listOf(1 to "Court", 2 to "Paragraphe"), inner?.int("style") ?: 1, { vm.setNumber("$cp/style", it.toLong()) })
+                PathField(vm, "$cp/placeholder", inner?.str("placeholder"), "Texte indicatif", maxLength = 100)
+                PathField(vm, "$cp/value", inner?.str("value"), "Valeur pré-remplie", singleLine = inner?.int("style") != 2, maxLength = 4000)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NumberField(vm, "$cp/min_length", inner?.long("min_length"), "Min.", Modifier.weight(1f))
+                    NumberField(vm, "$cp/max_length", inner?.long("max_length"), "Max.", Modifier.weight(1f))
                 }
             }
-            if (options.size < 25) DButton("Ajouter une option", { vm.insertTemplate("$cp/options", "select_option") }, icon = Icons.Rounded.Add, kind = BtnKind.SECONDARY, small = true)
-        } else {
-            Segmented(listOf(1 to "Court", 2 to "Paragraphe"), inner?.int("style") ?: 1, { vm.setNumber("$cp/style", it.toLong()) })
-            PathField(vm, "$cp/placeholder", inner?.str("placeholder"), "Texte indicatif", maxLength = 100)
-            PathField(vm, "$cp/value", inner?.str("value"), "Valeur pré-remplie", singleLine = inner?.int("style") != 2, maxLength = 4000)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumberField(vm, "$cp/min_length", inner?.long("min_length"), "Min.", Modifier.weight(1f))
-                NumberField(vm, "$cp/max_length", inner?.long("max_length"), "Max.", Modifier.weight(1f))
-            }
         }
-        DSwitch("Obligatoire", inner?.bool("required") != false, { vm.setBool("$cp/required", it) })
+        if (innerType != CT.CHECKBOX) DSwitch("Obligatoire", inner?.bool("required") != false, { vm.setBool("$cp/required", it) })
     }
 }
 
@@ -392,6 +435,29 @@ fun DiscordModal(modal: JsonObject, appName: String, appAvatar: String?, onDismi
     }
 }
 
+/** A radio / checkbox line of a modal: the box, its label, its description. */
+@Composable
+private fun ChoiceRow(label: String, description: String?, on: Boolean, round: Boolean, onClick: () -> Unit) {
+    val dc = Dc.c
+    Row(
+        Modifier.fillMaxWidth().clip(ComponentShape).clickable(onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val icon = when {
+            round && on -> Icons.Rounded.RadioButtonChecked
+            round -> Icons.Rounded.RadioButtonUnchecked
+            on -> Icons.Rounded.CheckBox
+            else -> Icons.Rounded.CheckBoxOutlineBlank
+        }
+        Icon(icon, null, tint = if (on) dc.brand else dc.interactive, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, color = dc.header, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            description?.takeIf { it.isNotBlank() }?.let { Text(it, color = dc.muted, fontSize = 13.sp) }
+        }
+    }
+}
+
 @Composable
 private fun ModalItem(item: JsonObject) {
     val dc = Dc.c
@@ -400,14 +466,74 @@ private fun ModalItem(item: JsonObject) {
         return
     }
     val inner = item.child("component") ?: return
-    val required = inner.bool("required") != false
+    val innerType = inner.int("type")
+    val required = innerType != CT.CHECKBOX && inner.bool("required") != false
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (innerType == CT.CHECKBOX) {
+            // a lone checkbox carries its label beside the box
+            var on by remember(inner) { mutableStateOf(inner.bool("default") == true) }
+            ChoiceRow(item.str("label").orEmpty(), item.str("description"), on, round = false) { on = !on }
+            return@Column
+        }
         Row {
             Text(item.str("label").orEmpty(), color = dc.header, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             if (required) Text(" *", color = dc.danger, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
         }
         item.str("description")?.takeIf { it.isNotBlank() }?.let { Text(it, color = dc.muted, fontSize = 13.sp) }
-        if (inner.int("type") == CT.STRING_SELECT) {
+        if (innerType == CT.RADIO_GROUP || innerType == CT.CHECKBOX_GROUP) {
+            val radio = innerType == CT.RADIO_GROUP
+            val options = inner.arr("options")
+            var chosen by remember(inner) { mutableStateOf(options.filter { it.bool("default") == true }.mapNotNull { it.str("value") }.toSet()) }
+            for (o in options) {
+                val v = o.str("value").orEmpty()
+                ChoiceRow(o.str("label").orEmpty(), o.str("description"), v in chosen, round = radio) {
+                    chosen = when {
+                        radio -> setOf(v)
+                        v in chosen -> chosen - v
+                        else -> chosen + v
+                    }
+                }
+            }
+            return@Column
+        }
+        if (innerType == CT.FILE_UPLOAD) {
+            val types = (inner["file_types"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()
+            Column(
+                Modifier.fillMaxWidth().clip(ComponentShape).background(dc.input).border(1.dp, dc.border, ComponentShape).padding(vertical = 20.dp, horizontal = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Rounded.UploadFile, null, tint = dc.interactive, modifier = Modifier.size(28.dp))
+                Text("Importer des fichiers", color = dc.header, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                val max = inner.long("max_values") ?: 1
+                val what = if (types.isEmpty()) "Tous les fichiers" else types.joinToString(", ") {
+                    when (it) { "image" -> "images"; "video" -> "vidéos"; "audio" -> "audio"; else -> it }
+                }
+                Text("$what · jusqu'à $max", color = dc.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+            }
+            return@Column
+        }
+        if (innerType != CT.STRING_SELECT && CT.isSelect(innerType)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(ComponentShape).background(dc.input)
+                    .border(1.dp, dc.border, ComponentShape).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val n = inner.arr("default_values").size
+                val placeholder = inner.str("placeholder") ?: when (innerType) {
+                    CT.USER_SELECT -> "Sélectionne un utilisateur"
+                    CT.ROLE_SELECT -> "Sélectionne un rôle"
+                    CT.MENTIONABLE_SELECT -> "Sélectionne un utilisateur ou un rôle"
+                    else -> "Sélectionne un salon"
+                }
+                Text(
+                    if (n > 0) "$n sélectionné${if (n > 1) "s" else ""} par défaut" else placeholder,
+                    color = if (n > 0) dc.text else dc.muted, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Icon(Icons.Rounded.ExpandMore, null, tint = dc.interactive)
+            }
+            return@Column
+        }
+        if (innerType == CT.STRING_SELECT) {
             var open by remember { mutableStateOf(false) }
             var chosen by remember(inner) { mutableStateOf<String?>(null) }
             Row(

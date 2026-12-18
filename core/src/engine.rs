@@ -253,6 +253,28 @@ pub fn template(kind: &str) -> Result<Value> {
             "type": ct::STRING_SELECT, "custom_id": format!("select_{}", random_key(4).to_lowercase()),
             "options": [{"label": "", "value": "option_1"}, {"label": "", "value": "option_2"}]}}),
         "modal_text" => json!({"type": ct::TEXT_DISPLAY, "content": ""}),
+        // the other inputs a modal can hold, each in its Label
+        "modal_user_select" | "modal_role_select" | "modal_mentionable_select" | "modal_channel_select" => {
+            let t = match kind {
+                "modal_user_select" => ct::USER_SELECT,
+                "modal_role_select" => ct::ROLE_SELECT,
+                "modal_mentionable_select" => ct::MENTIONABLE_SELECT,
+                _ => ct::CHANNEL_SELECT,
+            };
+            json!({"type": ct::LABEL, "label": "", "component": {
+                "type": t, "custom_id": format!("select_{}", random_key(4).to_lowercase()), "required": true}})
+        }
+        "modal_file" => json!({"type": ct::LABEL, "label": "", "component": {
+            "type": ct::FILE_UPLOAD, "custom_id": format!("file_{}", random_key(4).to_lowercase()), "required": true}}),
+        "modal_radio" => json!({"type": ct::LABEL, "label": "", "component": {
+            "type": ct::RADIO_GROUP, "custom_id": format!("radio_{}", random_key(4).to_lowercase()), "required": true,
+            "options": [{"label": "", "value": "option_1"}, {"label": "", "value": "option_2"}]}}),
+        "modal_checkbox_group" => json!({"type": ct::LABEL, "label": "", "component": {
+            "type": ct::CHECKBOX_GROUP, "custom_id": format!("checks_{}", random_key(4).to_lowercase()), "required": true,
+            "options": [{"label": "", "value": "option_1"}, {"label": "", "value": "option_2"}]}}),
+        "modal_checkbox" => json!({"type": ct::LABEL, "label": "", "component": {
+            "type": ct::CHECKBOX, "custom_id": format!("check_{}", random_key(4).to_lowercase())}}),
+        "default_value" => json!({"id": "", "type": "user"}),
         other => return Err(CoreError::Invalid(format!("Modèle inconnu : {other}"))),
     })
 }
