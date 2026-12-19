@@ -370,6 +370,13 @@ fn validate_modal_input(cx: &mut Ctx, p: &str, c: &Value) {
                 cx.err(format!("{p}/max_values"), "Le maximum dépasse le nombre d'options");
             }
         }
+        Some(ct::COLOR_PICKER) => {
+            if let Some(d) = c.get("default").filter(|d| !d.is_null()) {
+                if !d.as_u64().is_some_and(|v| v <= 0xFF_FF_FF) {
+                    cx.err(format!("{p}/default"), "Couleur par défaut invalide");
+                }
+            }
+        }
         Some(ct::CHECKBOX) => {
             if c.get("required").is_some() {
                 cx.err(format!("{p}/required"), "Une case à cocher seule ne peut pas être obligatoire");
@@ -561,6 +568,9 @@ fn validate_component(
             if selects > 0 && children.len() > 1 {
                 cx.err(p, "Un menu déroulant doit être seul dans sa rangée");
             }
+            if !v2 && children.iter().any(|x| get_u64(x, "type") == Some(ct::OVERFLOW_MENU)) {
+                cx.err(p, "Le menu « ⋯ » nécessite Components V2");
+            }
             if children.len() > L::ROW_WIDTH {
                 cx.err(p, format!("Maximum {} boutons par rangée", L::ROW_WIDTH));
             }
@@ -569,6 +579,7 @@ fn validate_component(
             }
         }
         ct::BUTTON => validate_button(cx, p, c),
+        ct::OVERFLOW_MENU => validate_overflow(cx, p, c, total),
         t if ct::is_select(t) => validate_select(cx, p, c, t),
         ct::TEXT_DISPLAY => {
             let content = get_str(c, "content").unwrap_or("");
@@ -599,7 +610,7 @@ fn validate_component(
                 match c.get("accessory") {
                     Some(acc) => {
                         *total += 1;
-                        validate_accessory(cx, &format!("{p}/accessory"), acc, true);
+                        validate_accessory(cx, &format!("{p}/accessory"), acc, true, total);
                     }
                     None => cx.err(format!("{p}/accessory"), "Une section doit avoir un accessoire (bouton ou miniature)"),
                 }
@@ -612,17 +623,16 @@ fn validate_component(
                 }
                 if let Some(acc) = leading {
                     *total += 1;
-                    validate_accessory(cx, &format!("{p}/leading_accessory"), acc, false);
+                    validate_accessory(cx, &format!("{p}/leading_accessory"), acc, false, total);
                 }
                 if let Some(acc) = trailing {
                     *total += 1;
-                    validate_accessory(cx, &format!("{p}/trailing_accessory"), acc, true);
+                    validate_accessory(cx, &format!("{p}/trailing_accessory"), acc, true, total);
                 }
             }
         }
         ct::THUMBNAIL => validate_thumbnail(cx, p, c),
         ct::COLLAPSIBLE => {
-            cx.warn(p, UNRELEASED);
             if !v2 {
                 cx.err(p, "Le repliable nécessite Components V2");
             }
@@ -630,14 +640,16 @@ fn validate_component(
                 cx.err(p, "Un repliable ne peut pas être imbriqué");
             }
             let items = get_arr(c, "items");
-            if items.is_empty() {
-                cx.err(p, "Un repliable contient au moins un groupe");
+            if items.is_empty() || items.len() > 10 {
+                cx.err(p, "Un repliable contient de 1 à 10 groupes");
             }
             for (i, item) in items.iter().enumerate() {
                 let ip = format!("{p}/items/{i}");
                 if get_str(item, "label").map(str::trim).unwrap_or("").is_empty() {
                     cx.err(format!("{ip}/label"), "Titre du groupe requis");
                 }
+                cx.max_len(format!("{ip}/label"), get_str(item, "label"), 100, "Titre");
+                cx.max_len(format!("{ip}/description"), get_str(item, "description"), 100, "Description");
                 let children = get_arr(item, "components");
                 if children.is_empty() {
                     cx.err(&ip, "Groupe vide");
@@ -821,12 +833,61 @@ fn validate_select(cx: &mut Ctx, p: &str, s: &Value, t: u64) {
 /// Warning on the components of Développeur › Expériences.
 const UNRELEASED: &str = "Expérience : Discord n'a pas encore sorti cette fonctionnalité et peut refuser le message";
 
+/// Overflow menu ("⋯"): 1 to 8 groups, 8 actions in all; each action a
+/// default / danger one with an id, or a link with an URL.
+fn validate_overflow(cx: &mut Ctx, p: &str, c: &Value, total: &mut usize) {
+    let groups = get_arr(c, "groups");
+    if groups.is_empty() || groups.len() > 8 {
+        cx.err(p, "Un menu ⋯ contient de 1 à 8 groupes");
+    }
+    let items: usize = groups.iter().map(|g| get_arr(g, "components").len()).sum();
+    if items > 8 {
+        cx.err(p, format!("{items}/8 actions dans ce menu ⋯"));
+    }
+    for (gi, g) in groups.iter().enumerate() {
+        let gp = format!("{p}/groups/{gi}");
+        cx.max_len(format!("{gp}/label"), get_str(g, "label"), 80, "Titre du groupe");
+        let actions = get_arr(g, "components");
+        if actions.is_empty() {
+            cx.err(&gp, "Groupe sans action");
+        }
+        for (ai, a) in actions.iter().enumerate() {
+            let ap = format!("{gp}/components/{ai}");
+            *total += 1;
+            if get_u64(a, "type") != Some(ct::MENU_ITEM) {
+                cx.err(&ap, "Un menu ⋯ ne contient que des actions");
+                continue;
+            }
+            let label = get_str(a, "label").unwrap_or("");
+            if label.trim().is_empty() {
+                cx.err(format!("{ap}/label"), "Libellé requis");
+            }
+            cx.max_len(format!("{ap}/label"), Some(label), 80, "Libellé");
+            cx.max_len(format!("{ap}/description"), get_str(a, "description"), 100, "Description");
+            match get_u64(a, "style").unwrap_or(1) {
+                3 => match get_str(a, "url") {
+                    Some(u) if is_valid_link_url(u) => {
+                        cx.max_len(format!("{ap}/url"), Some(u), 512, "URL");
+                    }
+                    _ => cx.err(format!("{ap}/url"), "Une action lien a besoin d'une URL valide"),
+                },
+                1 | 2 => {
+                    custom_id(cx, &ap, a);
+                    interactive_warning(cx, &ap);
+                }
+                _ => cx.err(format!("{ap}/style"), "Style d'action invalide"),
+            }
+        }
+    }
+}
+
 /// Accessory of a section: a thumbnail, or (after the text only) a button.
-fn validate_accessory(cx: &mut Ctx, p: &str, acc: &Value, allow_button: bool) {
+fn validate_accessory(cx: &mut Ctx, p: &str, acc: &Value, allow_button: bool, total: &mut usize) {
     match get_u64(acc, "type") {
         Some(ct::BUTTON) if allow_button => validate_button(cx, p, acc),
+        Some(ct::OVERFLOW_MENU) if allow_button => validate_overflow(cx, p, acc, total),
         Some(ct::THUMBNAIL) => validate_thumbnail(cx, p, acc),
-        _ if allow_button => cx.err(p, "Accessoire invalide (bouton ou miniature)"),
+        _ if allow_button => cx.err(p, "Accessoire invalide (bouton, menu ⋯ ou miniature)"),
         _ => cx.err(p, "Accessoire invalide (miniature)"),
     }
 }
@@ -838,7 +899,6 @@ fn validate_thumbnail(cx: &mut Ctx, p: &str, t: &Value) {
     validate_media(cx, &format!("{p}/media"), t.get("media"), true);
     cx.max_len(format!("{p}/description"), get_str(t, "description"), L::MEDIA_DESCRIPTION, "Description");
     if let Some(size) = t.get("size").filter(|s| !s.is_null()) {
-        cx.warn(format!("{p}/size"), UNRELEASED);
         if !size.as_u64().is_some_and(|s| THUMBNAIL_SIZES.contains(&s)) {
             cx.err(format!("{p}/size"), "Taille de miniature invalide");
         }
@@ -988,6 +1048,28 @@ mod tests {
             assert!(errs.contains(&p), "{p} missing in {errs:?}");
         }
         assert!(!errs.iter().any(|p| p.starts_with("/messages/0/data/components/1")), "{errs:?}");
+    }
+
+    #[test]
+    fn overflow_menus_and_color_picker() {
+        let item = |style: u64| json!({"type":26,"style":style,"label":"A","custom_id":"a"});
+        let doc = json!({"messages":[{"data":{"flags":32768,"components":[
+            {"type":1,"components":[{"type":2,"style":1,"label":"Go","custom_id":"go"},
+                {"type":25,"groups":[{"label":"G","components":[item(1),item(2),{"type":26,"style":3,"label":"Site"}]}]}]},
+            {"type":9,"components":[{"type":10,"content":"t"}],"accessory":{"type":25,"groups":[
+                {"components":[item(1),item(1),item(1),item(1),item(1)]},{"components":[item(1),item(1),item(1),item(1)]}]}},
+            {"type":1,"components":[{"type":2,"style":1,"label":"M","custom_id":"m","_modal":{"title":"T","custom_id":"t","components":[
+                {"type":18,"label":"Couleur","component":{"type":28,"custom_id":"c","default":16777216}}]}}]}
+        ]}}]});
+        let errs: Vec<_> = issues(doc).into_iter().filter(|i| i.severity == Severity::Error).map(|i| i.path).collect();
+        let c = "/messages/0/data/components";
+        for p in [
+            format!("{c}/0/components/1/groups/0/components/2/url"), // a link action needs its URL
+            format!("{c}/1/accessory"),                              // 9 actions > 8
+            format!("{c}/2/components/0/_modal/components/0/component/default"),
+        ] {
+            assert!(errs.contains(&p), "{p} missing in {errs:?}");
+        }
     }
 
     #[test]

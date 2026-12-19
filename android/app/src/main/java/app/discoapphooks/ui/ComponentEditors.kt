@@ -49,7 +49,8 @@ private fun typeInfo(t: Int?): Pair<String, ImageVector> = when (t) {
 
 /** What a button / menu shows: its label, else its emoji, "Premium", or a menu's placeholder. */
 private fun componentName(c: JsonObject): String? =
-    c.str("label")?.takeIf(String::isNotBlank)
+    (if (c.int("type") == CT.OVERFLOW_MENU) "⋯" else null)
+        ?: c.str("label")?.takeIf(String::isNotBlank)
         ?: c.child("emoji")?.let { e -> if (e.str("id") != null) ":${e.str("name") ?: "emoji"}:" else e.str("name") }
         ?: (if (c.int("type") == CT.BUTTON && c.int("style") == BS.PREMIUM) "Premium" else null)
         ?: c.str("placeholder")?.takeIf(String::isNotBlank)
@@ -120,12 +121,12 @@ private fun AddComponentMenu(vm: AppViewModel, arrPath: String, inContainer: Boo
                 if (!inContainer) add(Triple("Conteneur", Icons.Rounded.Dashboard, "container"))
                 add(Triple("Texte", Icons.Rounded.TextFields, "text_display"))
                 add(Triple("Section (texte + accessoire)", Icons.Rounded.ViewAgenda, "section"))
-                // Expériences › Sections repliables, variante 2: a component of its own
-                if (!inCollapsible && vm.variant(Exp.COLLAPSIBLE_SECTIONS) == 2) add(Triple("Repliable", Icons.Rounded.UnfoldMore, "collapsible"))
+                if (!inCollapsible) add(Triple("Repliable", Icons.Rounded.UnfoldMore, "collapsible"))
                 add(Triple("Galerie de médias", Icons.Rounded.PhotoLibrary, "media_gallery"))
                 add(Triple("Séparateur", Icons.Rounded.HorizontalRule, "separator"))
                 add(Triple("Fichier", Icons.AutoMirrored.Rounded.InsertDriveFile, "file"))
                 add(Triple("Rangée de boutons", Icons.Rounded.SmartButton, "action_row"))
+                add(Triple("Menu ⋯", Icons.Rounded.MoreHoriz, "overflow_row"))
                 add(Triple("Menu déroulant", Icons.AutoMirrored.Rounded.List, "select_row"))
             }
             for ((label, icon, kind) in entries) {
@@ -147,13 +148,10 @@ private fun ComponentItem(
         ActionRowEditor(vm, arrPath, i, c, siblings.size, data, parent, handle, dragging)
         return
     }
-    // a collapsible holding a single section shows as that section, folded
-    // (Expériences › Sections repliables, variante 1); variante 2 edits the groups
-    val folded = if (type == CT.COLLAPSIBLE && vm.variant(Exp.COLLAPSIBLE_SECTIONS) != 2) foldedSection(c) else null
-    val label = if (folded != null) "Section" else typeInfo(type).first
+    val label = typeInfo(type).first
     val accent = if (type == CT.CONTAINER) c.long("accent_color")?.let { Color(0xFF000000 or it) } else null
     DBox(
-        c.key, c.named(label), subtitle = summary(folded ?: c), accent = accent, issuePath = p,
+        c.key, c.named(label), subtitle = summary(c), accent = accent, issuePath = p,
         dragHandle = handle, dragging = dragging,
         actions = {
             ItemActions(i, siblings.size, { a, b -> vm.move(arrPath, a, b) }, { vm.remove(p) }, { vm.duplicate(p) }, jsonPath = p, jsonTitle = "JSON · $label", renameDefault = label) { dismiss ->
@@ -171,21 +169,8 @@ private fun ComponentItem(
                 DSwitch("Spoiler", c.bool("spoiler") == true, { vm.setBool("$p/spoiler", it) }, subtitle = "Floute tout le conteneur")
                 ComponentList(vm, "$p/components", c.arr("components"), data, ParentContainer(arrPath, i))
             }
-            CT.SECTION, CT.SECTION_V2 -> {
-                if (vm.variant(Exp.COLLAPSIBLE_SECTIONS) == 1) {
-                    DSwitch("Repliable", false, { vm.setJson(p, foldSection(c).toString()) }, subtitle = "Un titre au-dessus, et la section se plie / se déplie")
-                }
-                SectionEditor(vm, p, c, data)
-            }
-            CT.COLLAPSIBLE -> if (folded != null) {
-                val ip = "$p/items/0"
-                val item = c.arr("items")[0]
-                DSwitch("Repliable", true, { vm.setJson(p, unfoldSection(c, folded).toString()) }, subtitle = "Un titre au-dessus, et la section se plie / se déplie")
-                PathField(vm, "$ip/label", item.str("label"), "Titre", placeholder = "Avatar Decorations")
-                PathField(vm, "$ip/description", item.str("description"), "Description", placeholder = "Facultatif")
-                DSwitch("Déplié par défaut", item.bool("expanded") == true, { vm.setBool("$ip/expanded", it) })
-                SectionEditor(vm, "$ip/components/0", folded, data)
-            } else CollapsibleEditor(vm, arrPath, i, c, data)
+            CT.SECTION, CT.SECTION_V2 -> SectionEditor(vm, p, c, data)
+            CT.COLLAPSIBLE -> CollapsibleEditor(vm, arrPath, i, c, data)
             CT.MEDIA_GALLERY -> GalleryEditor(vm, p, c, data)
             CT.SEPARATOR -> {
                 DSwitch("Ligne visible", c.bool("divider") != false, { vm.setBool("$p/divider", it) })
@@ -261,11 +246,13 @@ private fun SectionEditor(vm: AppViewModel, p: String, c: JsonObject, data: Json
     Segmented(
         buildList {
             if (leading != null) add(0 to "Aucun") // a classic section needs its accessory
-            add(CT.THUMBNAIL to "Miniature"); add(CT.BUTTON to "Bouton")
+            add(CT.THUMBNAIL to "Miniature"); add(CT.BUTTON to "Bouton"); add(CT.OVERFLOW_MENU to "Menu ⋯")
         },
         trailingType, shape = ComponentShape, onSelect = { t ->
             if (t != trailingType) {
-                val next = when (t) { CT.THUMBNAIL -> template("thumbnail"); CT.BUTTON -> template("button_link"); else -> null }
+                val next = when (t) {
+                    CT.THUMBNAIL -> template("thumbnail"); CT.BUTTON -> template("button_link"); CT.OVERFLOW_MENU -> template("overflow_menu"); else -> null
+                }
                 vm.setJson(p, sectionWith(c, leading, next).toString())
             }
         },
@@ -273,36 +260,9 @@ private fun SectionEditor(vm: AppViewModel, p: String, c: JsonObject, data: Json
     when (trailing?.int("type")) {
         CT.THUMBNAIL -> ThumbnailFields(vm, "$p/$trailingKey", trailing, data)
         CT.BUTTON -> ButtonFields(vm, "$p/$trailingKey", trailing)
+        CT.OVERFLOW_MENU -> OverflowMenuEditor(vm, "$p/$trailingKey", trailing)
         else -> if (leading == null) Hint("Une section doit avoir un accessoire.", color = Dc.c.danger)
     }
-}
-
-/** The section of a collapsible made of one group holding one section, or null. */
-private fun foldedSection(c: JsonObject): JsonObject? {
-    val item = c.arr("items").singleOrNull() ?: return null
-    return item.arr("components").singleOrNull()?.takeIf { CT.isSection(it.int("type")) }
-}
-
-/** Wraps a section in a one-group collapsible; the box keeps its key and name. */
-private fun foldSection(section: JsonObject): JsonObject {
-    val inner = section.toMutableMap().apply { remove("_key"); remove("_name") }
-    val outer = mutableMapOf<String, JsonElement>(
-        "type" to JsonPrimitive(CT.COLLAPSIBLE),
-        "items" to JsonArray(listOf(JsonObject(mapOf(
-            "label" to JsonPrimitive(""), "expanded" to JsonPrimitive(true), "components" to JsonArray(listOf(JsonObject(inner))),
-        )))),
-    )
-    section["_key"]?.let { outer["_key"] = it }
-    section["_name"]?.let { outer["_name"] = it }
-    return JsonObject(outer)
-}
-
-/** The section back out of its collapsible, with the box's key and name. */
-private fun unfoldSection(collapsible: JsonObject, section: JsonObject): JsonObject {
-    val m = section.toMutableMap()
-    collapsible["_key"]?.let { m["_key"] = it }
-    collapsible["_name"]?.let { m["_name"] = it }
-    return JsonObject(m)
 }
 
 private fun template(kind: String): JsonElement = Lenient.parseToJsonElement(uniffi.discohook_core.templateJson(kind))
@@ -337,21 +297,14 @@ private fun thumbnailSize(dim: Int, responsive: Boolean): Long = when (dim) {
 private fun ThumbnailFields(vm: AppViewModel, tp: String, t: JsonObject, data: JsonObject) {
     MediaUrlField(vm, "$tp/media/url", t.child("media")?.str("url"), "Image", data)
     PathField(vm, "$tp/description", t.str("description"), "Description", placeholder = "Texte alternatif")
-    // Expériences › Tailles des miniatures: 1 fixed sizes, 2 also responsive
-    // (a size already set stays editable)
-    val sizes = vm.variant(Exp.THUMBNAIL_SIZES)
-    val hasSize = t["size"] != null
-    if (sizes >= 1 || hasSize) {
-        // no size = Discord's default (large, responsive)
-        val (dim, responsive) = when (t.int("size")) { 1 -> 2 to false; 2 -> 1 to true; 3 -> 1 to false; 4 -> 0 to false; else -> 2 to true }
-        val withResponsive = sizes == 2 || (sizes == 0 && hasSize)
-        FieldLabel("Taille")
-        Segmented(
-            listOf(0 to "Petite", 1 to "Moyenne", 2 to "Grande"), if (hasSize) dim else null, shape = ComponentShape, columns = 3,
-            onSelect = { d -> if (!hasSize || d != dim) vm.setNumber("$tp/size", thumbnailSize(d, withResponsive && responsive)) },
-        )
-        if (withResponsive && dim != 0) DSwitch("Adaptative", responsive, { vm.setNumber("$tp/size", thumbnailSize(dim, it)) }, subtitle = "Se réduit quand la place manque")
-    }
+    // no size = Discord's default: large, responsive
+    val (dim, responsive) = when (t.int("size")) { 1 -> 2 to false; 2 -> 1 to true; 3 -> 1 to false; 4 -> 0 to false; else -> 2 to true }
+    FieldLabel("Taille")
+    Segmented(
+        listOf(0 to "Petite", 1 to "Moyenne", 2 to "Grande"), dim, shape = ComponentShape, columns = 3,
+        onSelect = { d -> if (d != dim) vm.setNumber("$tp/size", thumbnailSize(d, responsive)) },
+    )
+    if (dim != 0) DSwitch("Adaptative", responsive, { vm.setNumber("$tp/size", thumbnailSize(dim, it)) }, subtitle = "Se réduit quand la place manque (sur mobile)")
     DSwitch("Spoiler", t.bool("spoiler") == true, { vm.setBool("$tp/spoiler", it) })
 }
 
@@ -459,7 +412,12 @@ fun ActionRowEditor(
         children.forEachIndexed { ci, child ->
             key(child.key) {
                 val cp = "$p/components/$ci"
-                if (child.int("type") == CT.BUTTON) {
+                if (child.int("type") == CT.OVERFLOW_MENU) {
+                    DBox(
+                        child.key, child.named("Menu ⋯"), subtitle = overflowSummary(child), issuePath = cp,
+                        actions = { ItemActions(ci, children.size, { a, b -> vm.move("$p/components", a, b) }, { vm.remove(cp) }, { vm.duplicate(cp) }, children.size < max, jsonPath = cp, jsonTitle = "JSON du menu ⋯", renameDefault = "Menu ⋯") },
+                    ) { OverflowMenuEditor(vm, cp, child) }
+                } else if (child.int("type") == CT.BUTTON) {
                     DBox(
                         child.key, child.named(componentName(child) ?: "Bouton ${ci + 1}"),
                         subtitle = styleName(child.int("style")), issuePath = cp,
@@ -474,6 +432,8 @@ fun ActionRowEditor(
             AddRow {
                 DButton("Bouton lien", { vm.insertTemplate("$p/components", "button_link") }, icon = Icons.Rounded.Link, kind = BtnKind.GHOST, small = true, enabled = children.size < max)
                 DButton("Bouton interactif", { vm.insertTemplate("$p/components", "button") }, icon = Icons.Rounded.TouchApp, kind = BtnKind.GHOST, small = true, enabled = children.size < max)
+                // Components V2 only (Discord, Dec 2026)
+                if (data.isV2()) DButton("Menu ⋯", { vm.insertTemplate("$p/components", "overflow_menu") }, icon = Icons.Rounded.MoreHoriz, kind = BtnKind.GHOST, small = true, enabled = children.size < max)
             }
         }
     }

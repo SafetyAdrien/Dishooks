@@ -94,8 +94,13 @@ object CT {
     const val RADIO_GROUP = 21
     const val CHECKBOX_GROUP = 22
     const val CHECKBOX = 23
-    /** Foldable groups of components (Bot UI Kit). */
+    /** Foldable groups of components. */
     const val COLLAPSIBLE = 24
+    /** "⋯" button with grouped actions, and one of its actions. */
+    const val OVERFLOW_MENU = 25
+    const val MENU_ITEM = 26
+    /** Modal-only colour input. */
+    const val COLOR_PICKER = 28
     /** Section with an image in front of the text and/or an accessory after it (Bot UI Kit). */
     const val SECTION_V2 = 29
 

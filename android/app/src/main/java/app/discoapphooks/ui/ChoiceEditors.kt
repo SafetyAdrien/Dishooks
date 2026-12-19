@@ -184,3 +184,81 @@ fun FileTypesPicker(vm: AppViewModel, p: String, c: JsonObject) {
     )
     Hint(if (types.isEmpty()) "Rien de coché : tous les fichiers sont acceptés." else "Discord vérifie l'extension du fichier.")
 }
+
+/** "2 groupes · 5 actions" for a menu ⋯ header. */
+fun overflowSummary(c: JsonObject): String {
+    val groups = c.arr("groups")
+    val actions = groups.sumOf { it.arr("components").size }
+    return "${groups.size} groupe${if (groups.size > 1) "s" else ""} · $actions action${if (actions > 1) "s" else ""}"
+}
+
+/**
+ * Menu ⋯ (overflow menu): groups with an optional title, 8 actions in all.
+ * An action is normal or dangerous (it sends its custom ID to the bot), or a
+ * link (it opens its URL).
+ */
+@Composable
+fun OverflowMenuEditor(vm: AppViewModel, p: String, c: JsonObject) {
+    val dc = Dc.c
+    val groups = c.arr("groups")
+    val total = groups.sumOf { it.arr("components").size }
+    Hint("Un bouton « ⋯ » qui ouvre une liste d'actions, rangées en groupes. $total/8 actions.")
+    groups.forEachIndexed { gi, g ->
+        key(g.key) {
+            val gp = "$p/groups/$gi"
+            Column(
+                Modifier.fillMaxWidth().clip(ComponentShape).border(1.dp, dc.border, ComponentShape).padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Groupe ${gi + 1}", color = dc.headerSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    IconAction(Icons.Rounded.Close, "Retirer le groupe", { vm.remove(gp) }, size = 32.dp, enabled = groups.size > 1)
+                }
+                PathField(vm, "$gp/label", g.str("label"), "Titre du groupe", maxLength = 80, placeholder = "Facultatif")
+                val actions = g.arr("components")
+                actions.forEachIndexed { ai, a ->
+                    key(a.key) { MenuItemFields(vm, "$gp/components/$ai", ai, a, enabledRemove = actions.size > 1) }
+                }
+                DButton(
+                    "Ajouter une action", { vm.insertTemplate("$gp/components", "menu_item") },
+                    icon = Icons.Rounded.Add, kind = BtnKind.SECONDARY, small = true, enabled = total < 8,
+                )
+            }
+        }
+    }
+    if (groups.size < 8) {
+        DButton("Ajouter un groupe", { vm.insertTemplate("$p/groups", "overflow_group") }, icon = Icons.Rounded.Add, kind = BtnKind.GHOST, small = true, enabled = total < 8)
+    }
+}
+
+@Composable
+private fun MenuItemFields(vm: AppViewModel, ap: String, index: Int, a: JsonObject, enabledRemove: Boolean) {
+    val dc = Dc.c
+    val style = a.int("style") ?: 1
+    Column(
+        Modifier.fillMaxWidth().clip(ComponentShape).background(dc.bgTertiary).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Action ${index + 1}", color = dc.headerSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            IconAction(Icons.Rounded.Close, "Retirer l'action", { vm.remove(ap) }, size = 32.dp, enabled = enabledRemove)
+        }
+        Segmented(listOf(1 to "Normale", 2 to "Danger", 3 to "Lien"), style, { s ->
+            if (s != style) {
+                var o = a.with("style" to jnum(s))
+                o = if (s == 3) o.without("custom_id").let { if (it.has("url")) it else it.with("url" to jstr("")) }
+                else o.without("url").let { if (it.has("custom_id")) it else it.with("custom_id" to jstr("dah_" + System.nanoTime().toString(36))) }
+                vm.setObject(ap, o)
+            }
+        }, shape = ComponentShape, colorFor = { if (it == 2) dc.danger else dc.brand })
+        PathField(vm, "$ap/label", a.str("label"), "Libellé", maxLength = 80)
+        PathField(vm, "$ap/description", a.str("description"), "Description", maxLength = 100, placeholder = "Facultatif")
+        EmojiField(vm, "$ap/emoji", a.child("emoji"))
+        if (style == 3) {
+            PathField(vm, "$ap/url", a.str("url"), "URL", keyboardType = KeyboardType.Uri, placeholder = "https://…")
+        } else {
+            PathField(vm, "$ap/custom_id", a.str("custom_id"), "Custom ID", maxLength = 100)
+        }
+        DSwitch("Désactivée", a.bool("disabled") == true, { vm.setBool("$ap/disabled", it) })
+    }
+}

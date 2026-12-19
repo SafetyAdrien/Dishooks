@@ -1,6 +1,19 @@
 {
   "versions": [
     {
+      "version": "beta-0.17",
+      "date": "2026-12-19",
+      "title": "Les composants de décembre",
+      "authors": ["SafetyAdrien"],
+      "changes": [
+        { "kind": "feature", "text": "Menu ⋯ (nouveau composant Discord) : un bouton « ⋯ » qui ouvre des actions rangées en groupes (8 au maximum), normales, dangereuses ou liens. Dans une rangée de boutons ou en accessoire d'une section, pour les messages Components V2." },
+        { "kind": "feature", "text": "Repliable : sorti chez Discord, il n'est plus une expérience. Ajoute-le depuis « Ajouter un composant », seul ou dans un conteneur (10 groupes au maximum)." },
+        { "kind": "feature", "text": "Tailles des miniatures : sorties chez Discord, disponibles dans toutes les sections (petite, moyenne, grande, adaptative par défaut)." },
+        { "kind": "feature", "text": "Formulaires : nouveau sélecteur de couleur, avec une couleur par défaut ; la réponse s'affiche en #RRGGBB." },
+        { "kind": "change", "text": "Expériences : seule « Sections V2 » (miniature avant le texte) reste à essayer, Discord ne l'ayant pas encore sortie." }
+      ]
+    },
+    {
       "version": "beta-0.16.2",
       "date": "2026-12-18",
       "title": "Formulaires complets et images transparentes",

@@ -30,8 +30,14 @@ pub mod component_type {
     pub const RADIO_GROUP: u64 = 21;
     pub const CHECKBOX_GROUP: u64 = 22;
     pub const CHECKBOX: u64 = 23;
-    /// Foldable list of labelled groups of components (Bot UI Kit, 2026).
+    /// Foldable list of labelled groups of components (Discord, Dec 2026).
     pub const COLLAPSIBLE: u64 = 24;
+    /// "⋯" button opening grouped actions (in a row or as a section accessory).
+    pub const OVERFLOW_MENU: u64 = 25;
+    /// One action of an overflow menu.
+    pub const MENU_ITEM: u64 = 26;
+    /// Modal-only colour input (inside a Label).
+    pub const COLOR_PICKER: u64 = 28;
     /// Section with a leading and/or trailing accessory (Bot UI Kit, 2026).
     pub const SECTION_V2: u64 = 29;
 
@@ -111,6 +117,13 @@ pub fn strip_private(v: &mut Value) {
 pub fn sanitize_buttons(v: &mut Value) {
     match v {
         Value::Object(map) => {
+            if map.get("type").and_then(Value::as_u64) == Some(component_type::MENU_ITEM) {
+                // 3 = link: an URL, no id; 1 / 2: an id, no URL
+                let drop: &[&str] = if map.get("style").and_then(Value::as_u64) == Some(3) { &["custom_id"] } else { &["url"] };
+                for k in drop {
+                    map.shift_remove(*k);
+                }
+            }
             if map.get("type").and_then(Value::as_u64) == Some(component_type::BUTTON) {
                 let drop: &[&str] = match map.get("style").and_then(Value::as_u64) {
                     Some(button_style::LINK) => &["custom_id", "sku_id"],

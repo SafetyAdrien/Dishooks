@@ -689,7 +689,57 @@ fun ActionRowPreview(row: JsonObject, scale: Float) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (c in row.arr("components")) {
-            if (c.int("type") == CT.BUTTON) ButtonPreview(c, scale) else SelectPreview(c, scale)
+            when {
+                c.int("type") == CT.BUTTON -> ButtonPreview(c, scale)
+                c.int("type") == CT.OVERFLOW_MENU -> OverflowPreview(c, scale)
+                else -> SelectPreview(c, scale)
+            }
+        }
+    }
+}
+
+/**
+ * Menu ⋯: a square grey button; touched, it lists its actions by group
+ * (links open, the others only show here: the bot receives them on Discord).
+ */
+@Composable
+fun OverflowPreview(m: JsonObject, scale: Float) {
+    val dc = Dc.c
+    val uri = LocalUriHandler.current
+    var open by remember { mutableStateOf(false) }
+    Box(
+        Modifier.size((32 * scale).dp).clip(ComponentShape).background(dc.btnSecondary)
+            .border(1.dp, Color.White.copy(alpha = 0.08f), ComponentShape).clickable { open = true },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Rounded.MoreHoriz, "Plus d'options", tint = dc.header, modifier = Modifier.size((20 * scale).dp)) }
+    DMenu(open, { open = false }) {
+        m.arr("groups").forEachIndexed { gi, g ->
+            if (gi > 0) Spacer(Modifier.height(10.dp).fillMaxWidth().background(dc.solid(dc.bgSecondaryAlt)))
+            g.str("label")?.takeIf { it.isNotBlank() }?.let {
+                Text(it.uppercase(), color = dc.headerSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth().background(dc.bgSecondary).padding(horizontal = 16.dp, vertical = 8.dp))
+            }
+            g.arr("components").forEach { a ->
+                val danger = a.int("style") == 2
+                val link = a.int("style") == 3
+                val disabled = a.bool("disabled") == true
+                Row(
+                    Modifier.fillMaxWidth().background(dc.bgSecondary)
+                        .clickable(enabled = !disabled) { open = false; if (link) a.str("url")?.let { runCatching { uri.openUri(it) } } }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    a.child("emoji")?.let { EmojiView(it, 20.dp); Spacer(Modifier.width(12.dp)) }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            a.str("label").orEmpty(), color = (if (danger) dc.danger else dc.header).copy(alpha = if (disabled) 0.5f else 1f),
+                            fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                        )
+                        a.str("description")?.takeIf { it.isNotBlank() }?.let { Text(it, color = dc.muted, fontSize = 13.sp) }
+                    }
+                    if (link) Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = dc.interactive, modifier = Modifier.size(16.dp))
+                }
+            }
         }
     }
 }
@@ -863,12 +913,13 @@ private fun CollapsiblePreview(c: JsonObject, resolver: MediaResolver, scale: Fl
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
+                    // Discord: the title on one line, the description on two
                     Text(
                         item.str("label").orEmpty(), color = dc.header, fontWeight = FontWeight.SemiBold,
-                        fontSize = (15 * scale).sp, lineHeight = (20 * scale).sp,
+                        fontSize = (15 * scale).sp, lineHeight = (20 * scale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     item.str("description")?.takeIf(String::isNotBlank)?.let {
-                        Text(it, color = dc.headerSecondary, fontSize = (13 * scale).sp, lineHeight = (16 * scale).sp)
+                        Text(it, color = dc.headerSecondary, fontSize = (13 * scale).sp, lineHeight = (16 * scale).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Icon(
@@ -941,6 +992,7 @@ fun V2Component(c: JsonObject, resolver: MediaResolver, scale: Float) {
                 when (acc?.int("type")) {
                     CT.THUMBNAIL -> SectionThumbnail(acc, resolver, width)
                     CT.BUTTON -> Box(Modifier.align(Alignment.CenterVertically)) { ButtonPreview(acc, scale) }
+                    CT.OVERFLOW_MENU -> Box(Modifier.align(Alignment.CenterVertically)) { OverflowPreview(acc, scale) }
                 }
             }
         }
@@ -953,9 +1005,11 @@ fun V2Component(c: JsonObject, resolver: MediaResolver, scale: Float) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (leading != null) SectionThumbnail(leading, resolver, width)
                 when {
-                    trailing?.int("type") == CT.BUTTON ->
+                    trailing?.int("type") == CT.BUTTON || trailing?.int("type") == CT.OVERFLOW_MENU ->
                         // the button floats at the top end: the text goes on below it
-                        TextsAroundEnd(texts, text, Modifier.weight(1f)) { ButtonPreview(trailing, scale) }
+                        TextsAroundEnd(texts, text, Modifier.weight(1f)) {
+                            if (trailing.int("type") == CT.BUTTON) ButtonPreview(trailing, scale) else OverflowPreview(trailing, scale)
+                        }
                     else -> {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (t in texts) Markdown(t.str("content") ?: "", style = text, allowJumbo = false)

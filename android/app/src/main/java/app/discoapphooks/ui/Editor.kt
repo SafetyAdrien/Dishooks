@@ -332,6 +332,7 @@ fun describePath(path: String): String {
             // a collapsible's groups hold components; a gallery's items, media
             "items" -> { out += (if (parts.getOrNull(i + 2) in setOf("label", "description", "expanded", "components")) "Groupe" else "Média") + " ${(next ?: 0) + 1}"; i++ }
             "options" -> { out += "Option ${(next ?: 0) + 1}"; i++ }
+            "groups" -> { out += "Groupe ${(next ?: 0) + 1}"; i++ }
             "default_values" -> { out += if (next != null) "Valeur par défaut ${next + 1}" else "Valeurs par défaut"; if (next != null) i++ }
             "data" -> {}
             else -> out += when (p) {

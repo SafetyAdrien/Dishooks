@@ -34,28 +34,12 @@ data class Experiment(val id: String, val title: String, val scope: String, val 
 
 object Exp {
     const val SECTION_V2 = "2026-12-section-v2"
-    const val THUMBNAIL_SIZES = "2026-12-thumbnail-sizes"
-    const val COLLAPSIBLE_SECTIONS = "2026-12-collapsible-sections"
 
     val all = listOf(
         Experiment(
             SECTION_V2, "Sections V2", "Éditeur",
             "Une miniature avant le texte d'une section (Section V2, type 29), en plus de l'accessoire après. Le texte passe sous le bouton, comme chez Discord.",
             listOf("Contrôle : sections classiques", "Miniature avant le texte"),
-        ),
-        Experiment(
-            THUMBNAIL_SIZES, "Tailles des miniatures", "Éditeur",
-            "Les miniatures des sections choisissent leur taille : petite (40), moyenne (64) ou grande (85).",
-            listOf("Contrôle : taille de Discord par défaut", "Petite, moyenne ou grande", "Petite, moyenne ou grande, adaptatives (se réduisent quand la place manque)"),
-        ),
-        Experiment(
-            COLLAPSIBLE_SECTIONS, "Sections repliables", "Éditeur",
-            "Plier / déplier des sections (Repliable, type 24) : un titre, une description et un chevron ; toucher l'en-tête plie ou déplie.",
-            listOf(
-                "Contrôle : rien ne se replie",
-                "Chaque section peut devenir repliable (interrupteur dans la section)",
-                "Composant « Repliable » à part : des groupes de plusieurs composants",
-            ),
         ),
     )
 }

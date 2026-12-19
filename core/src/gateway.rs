@@ -383,6 +383,8 @@ fn submitted_value(input: &Value, resolved: &Value) -> String {
         Some(Value::String(s)) => return s.clone(),
         Some(Value::Bool(b)) => return if *b { "Oui".into() } else { "Non".into() },
         Some(Value::Null) => return "—".into(),
+        // a colour picker answers an RGB number
+        Some(Value::Number(n)) => return n.as_u64().map(|c| format!("#{c:06X}")).unwrap_or_else(|| n.to_string()),
         _ => {}
     }
     let name_of = |id: &str| -> String {

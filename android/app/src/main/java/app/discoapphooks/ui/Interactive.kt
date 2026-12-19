@@ -287,6 +287,7 @@ private val MODAL_ELEMENTS = listOf(
     Triple("Choix unique", Icons.Rounded.RadioButtonChecked, "modal_radio"),
     Triple("Cases à cocher", Icons.Rounded.Checklist, "modal_checkbox_group"),
     Triple("Case à cocher", Icons.Rounded.CheckBox, "modal_checkbox"),
+    Triple("Sélecteur de couleur", Icons.Rounded.Palette, "modal_color"),
     Triple("Texte", Icons.Rounded.TextFields, "modal_text"),
 )
 
@@ -305,6 +306,7 @@ private fun modalKind(item: JsonObject): String {
             CT.RADIO_GROUP -> "Choix unique"
             CT.CHECKBOX_GROUP -> "Cases à cocher"
             CT.CHECKBOX -> "Case à cocher"
+            CT.COLOR_PICKER -> "Sélecteur de couleur"
             else -> if (inner?.int("style") == 2) "Paragraphe" else "Texte court"
         }
     }
@@ -358,6 +360,10 @@ private fun ModalItemEditor(vm: AppViewModel, ip: String, i: Int, item: JsonObje
             CT.CHECKBOX_GROUP -> {
                 ChoiceOptionsEditor(vm, "$cp/options", inner.arr("options"), 10, emoji = false)
                 minMax("Vide : au moins 1, au plus toutes les cases.")
+            }
+            CT.COLOR_PICKER -> {
+                ColorField("Couleur par défaut", inner.long("default")) { vm.setNumber("$cp/default", it) }
+                Hint("Couleur sans transparence ; la réponse arrive en nombre RGB (affichée #RRGGBB dans tes réponses).")
             }
             CT.CHECKBOX -> {
                 DSwitch("Cochée par défaut", inner.bool("default") == true, { vm.setBool("$cp/default", it) })
@@ -509,6 +515,22 @@ private fun ModalItem(item: JsonObject) {
                     when (it) { "image" -> "images"; "video" -> "vidéos"; "audio" -> "audio"; else -> it }
                 }
                 Text("$what · jusqu'à $max", color = dc.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+            }
+            return@Column
+        }
+        if (innerType == CT.COLOR_PICKER) {
+            val color = inner.long("default")
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(ComponentShape).background(dc.input)
+                    .border(1.dp, dc.border, ComponentShape).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(24.dp).clip(CircleShape).background(if (color != null) Color(0xFF000000 or color) else dc.bgTertiary)
+                        .border(1.dp, dc.border, CircleShape),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(color?.let { "#%06X".format(it) } ?: "Choisis une couleur", color = if (color != null) dc.text else dc.muted, fontSize = 15.sp)
             }
             return@Column
         }

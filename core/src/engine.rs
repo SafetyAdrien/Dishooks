@@ -226,6 +226,12 @@ pub fn template(kind: &str) -> Result<Value> {
             {"type": ct::TEXT_DISPLAY, "content": ""}
         ], "accessory": template("thumbnail")?}),
         "collapsible" => json!({"type": ct::COLLAPSIBLE, "items": [template("collapsible_item")?]}),
+        "overflow_menu" => json!({"type": ct::OVERFLOW_MENU, "groups": [template("overflow_group")?]}),
+        "overflow_group" => json!({"components": [template("menu_item")?]}),
+        "menu_item" => json!({"type": ct::MENU_ITEM, "style": 1, "label": "", "custom_id": custom_id()}),
+        "overflow_row" => json!({"type": ct::ACTION_ROW, "components": [template("overflow_menu")?]}),
+        "modal_color" => json!({"type": ct::LABEL, "label": "", "component": {
+            "type": ct::COLOR_PICKER, "custom_id": format!("color_{}", random_key(4).to_lowercase()), "required": true}}),
         "collapsible_item" => json!({"label": "", "expanded": false, "components": [
             {"type": ct::TEXT_DISPLAY, "content": ""}
         ]}),
@@ -1760,7 +1766,17 @@ pub fn count_components(components_json: String) -> u32 {
                     .filter(|k| c.get(**k).is_some_and(Value::is_object))
                     .count() as u32;
                 // a collapsible's groups hold components of their own
-                1 + count(c) + accessories + get_arr(c, "items").iter().map(count).sum::<u32>()
+                // a collapsible's groups and an overflow menu's groups hold components of their own
+                let accessory_menu: u32 = ["accessory", "trailing_accessory"]
+                    .iter()
+                    .filter_map(|k| c.get(*k))
+                    .map(|a| get_arr(a, "groups").iter().map(|g| get_arr(g, "components").len() as u32).sum::<u32>())
+                    .sum();
+                1 + count(c)
+                    + accessories
+                    + accessory_menu
+                    + get_arr(c, "items").iter().map(count).sum::<u32>()
+                    + get_arr(c, "groups").iter().map(|g| get_arr(g, "components").len() as u32).sum::<u32>()
             })
             .sum()
     }
@@ -1978,6 +1994,8 @@ mod tests {
     #[test]
     fn component_count() {
         assert_eq!(count_components(r#"[{"type":17,"components":[{"type":9,"components":[{"type":10}],"accessory":{"type":11}}]}]"#.into()), 4);
+        // a row with an overflow menu of 3 actions (1 + 1 + 3)
+        assert_eq!(count_components(r#"[{"type":1,"components":[{"type":25,"groups":[{"components":[{"type":26},{"type":26}]},{"components":[{"type":26}]}]}]}]"#.into()), 5);
         // section V2 with both accessories (4) + collapsible with two groups (1 + 1 + 2)
         assert_eq!(count_components(r#"[{"type":29,"components":[{"type":10}],"leading_accessory":{"type":11},"trailing_accessory":{"type":2}},
             {"type":24,"items":[{"components":[{"type":10}]},{"components":[{"type":10},{"type":14}]}]}]"#.into()), 8);
